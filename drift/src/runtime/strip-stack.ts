@@ -85,7 +85,10 @@ export class StripStack {
         this.activeStrip().alignFocusedColumn(align);
     }
 
-    removeWindow(win: WindowAdapter): void {
+    /** `refocusRow` is set when `win` was the active window when it closed: the row it was in
+     * then keeps focus on its own focused window, or on none if it has no window left to focus —
+     * closing a window never changes the row (backlog B-18). */
+    removeWindow(win: WindowAdapter, refocusRow = false): void {
         const stripIndex = this.stripByWindow.get(win.id);
         if (stripIndex === undefined) {
             return;
@@ -102,6 +105,9 @@ export class StripStack {
         this.requireStrip(stripIndex).removeWindow(win);
         this.stripByWindow.delete(win.id);
         this.pruneIfEmpty(stripIndex);
+        if (refocusRow && stripIndex === this.activeStripIndex && !this.activeStrip().activateFocused()) {
+            this.workspaceAdapter.clearActiveWindow();
+        }
     }
 
     render(): void {

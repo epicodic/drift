@@ -44,6 +44,10 @@ Keeping them separate means a layout change (resize, add, remove) never implicit
 Exactly one column can be focused at a time, tracked by the grid as a column id.
 Focus changes on window activation (clicking a window, alt-tabbing) or on the `focusLeft`/`focusRight` shortcuts, which move focus to the adjacent column in strip order.
 Every focus change triggers `revealFocused()`, which asks the viewport for the minimal scroll offset that brings the whole focused column into view, then animates to it (see [Data Flow](#data-flow)) so the user keeps their mental map of the layout.
+Closing the active window never changes the strip.
+KWin hands focus to the next window from its own focus chain before it reports the close, and that window can sit in another strip.
+`WindowManager` recognizes this hand-off (the previously active tiled window is already `deleted`) and ignores it.
+When the window is removed, its strip activates its own newly focused window, or no window at all if none is left to focus.
 
 Two further shortcut pairs move the camera without moving focus: `cycleAlignLeft`/`cycleAlignRight` step the *already-focused* column through left/centered/right positions in the viewport, and `shiftViewportLeft`/`shiftViewportRight` pan the camera by a fixed step regardless of what is focused (see [Algorithms](algorithms.md)).
 

@@ -2133,6 +2133,67 @@ describe('Strip — activateFocused', () => {
 
         expect(() => strip.activateFocused()).not.toThrow();
     });
+
+    it('reports that it activated a window', () => {
+        const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        strip.addWindow(fakeWindow('only').adapter);
+
+        expect(strip.activateFocused()).toBe(true);
+    });
+
+    it('reports that it activated nothing on a strip with no focused column', () => {
+        const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+
+        expect(strip.activateFocused()).toBe(false);
+    });
+
+    it('after the focused window closes, activates a neighbor in the same strip (B-18)', () => {
+        const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        const left = fakeWindow('left');
+        const closing = fakeWindow('closing');
+        strip.addWindow(left.adapter);
+        strip.addWindow(closing.adapter); // focused
+        left.activate.mockClear();
+
+        strip.removeWindow(closing.adapter);
+
+        expect(strip.activateFocused()).toBe(true);
+        expect(left.activate).toHaveBeenCalledTimes(1);
+    });
+
+    it('after the focused window closes, prefers the right neighbor over the left one (B-18)', () => {
+        const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        const left = fakeWindow('left');
+        const closing = fakeWindow('closing');
+        const right = fakeWindow('right');
+        strip.addWindow(left.adapter);
+        strip.addWindow(right.adapter);
+        strip.addWindow(closing.adapter);
+        strip.moveWindowLeft(); // order: left, closing, right — closing stays focused
+        left.activate.mockClear();
+        right.activate.mockClear();
+
+        strip.removeWindow(closing.adapter);
+
+        expect(strip.activateFocused()).toBe(true);
+        expect(right.activate).toHaveBeenCalledTimes(1);
+        expect(left.activate).not.toHaveBeenCalled();
+    });
+
+    it('after the focused window closes, activates nothing when only minimized windows remain (B-18)', () => {
+        const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        const minimized = fakeWindow('minimized');
+        const closing = fakeWindow('closing');
+        strip.addWindow(minimized.adapter);
+        strip.addWindow(closing.adapter); // focused
+        minimized.minimize();
+        minimized.activate.mockClear();
+
+        strip.removeWindow(closing.adapter);
+
+        expect(strip.activateFocused()).toBe(false);
+        expect(minimized.activate).not.toHaveBeenCalled();
+    });
 });
 
 describe('Strip — moveTileUp/moveTileDown', () => {

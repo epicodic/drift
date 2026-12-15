@@ -40,6 +40,7 @@ interface FakeWorkspaceAdapter extends WorkspaceAdapter {
 function fakeWorkspaceAdapter(): FakeWorkspaceAdapter {
     const adapter = {
         cursor: { x: 0, y: 500 },
+        clearActiveWindow: vi.fn(),
         cursorPos(): { x: number; y: number } {
             return adapter.cursor;
         },
@@ -704,6 +705,65 @@ describe('StripStack.moveColumnToStripAbove/Below', () => {
         // keyboard/direct move: no drag in flight, options default to false
         expect(created[1].addWindowStack).toHaveBeenCalledWith([win1, win2], false, expect.anything(), false);
         expect(created[1].addWindow).not.toHaveBeenCalled();
+    });
+});
+
+describe('StripStack.removeWindow refocusing the row (B-18)', () => {
+    it("hands KWin focus to the row's focused window when the row still has windows", () => {
+        const { stack, created, workspaceAdapter } = makeStack();
+        const closing = fakeWin('closing');
+        stack.addWindow(closing);
+        stack.addWindow(fakeWin('other'));
+        created[0].isEmpty.mockReturnValue(false);
+        created[0].activateFocused.mockReturnValue(true);
+
+        stack.removeWindow(closing, true);
+
+        expect(created[0].activateFocused).toHaveBeenCalledTimes(1);
+        expect(workspaceAdapter.clearActiveWindow).not.toHaveBeenCalled();
+        expect(stack.activeIndex()).toBe(0);
+    });
+
+    it('leaves no window focused when the row has no window left to focus', () => {
+        const { stack, created, workspaceAdapter } = makeStack();
+        const closing = fakeWin('closing');
+        stack.addWindow(closing);
+        created[0].isEmpty.mockReturnValue(true);
+        created[0].activateFocused.mockReturnValue(false);
+
+        stack.removeWindow(closing, true);
+
+        expect(workspaceAdapter.clearActiveWindow).toHaveBeenCalledTimes(1);
+        expect(stack.activeIndex()).toBe(0);
+    });
+
+    it('does not touch focus when not asked to refocus', () => {
+        const { stack, created, workspaceAdapter } = makeStack();
+        const closing = fakeWin('closing');
+        stack.addWindow(closing);
+
+        stack.removeWindow(closing);
+
+        expect(created[0].activateFocused).not.toHaveBeenCalled();
+        expect(workspaceAdapter.clearActiveWindow).not.toHaveBeenCalled();
+    });
+
+    it('does not touch focus for a window closing in an inactive row', () => {
+        const { stack, created, workspaceAdapter } = makeStack();
+        stack.stripDown(); // strip 1 active
+        const closing = fakeWin('closing');
+        stack.addWindow(closing); // lands in strip 1
+        created[1].isEmpty.mockReturnValue(false);
+        stack.stripUp(); // back to strip 0
+        created[0].activateFocused.mockClear();
+        created[1].activateFocused.mockClear();
+
+        stack.removeWindow(closing, true);
+
+        expect(created[0].activateFocused).not.toHaveBeenCalled();
+        expect(created[1].activateFocused).not.toHaveBeenCalled();
+        expect(workspaceAdapter.clearActiveWindow).not.toHaveBeenCalled();
+        expect(stack.activeIndex()).toBe(0);
     });
 });
 

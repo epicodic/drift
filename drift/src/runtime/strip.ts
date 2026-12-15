@@ -757,9 +757,10 @@ export class Strip {
     /** Hands real KWin focus to the currently focused column's focused tile, without moving
      * Drift's own notion of what's focused — used when this strip becomes the active strip
      * via strip paging, where the focused column is already decided and just needs KWin to
-     * actually follow it (docs: strip-paging leaves KWin focus on the old window otherwise). */
-    activateFocused(): void {
-        this.activateColumn(this.grid.focusedColumn());
+     * actually follow it (docs: strip-paging leaves KWin focus on the old window otherwise).
+     * Returns whether a window was activated — false when no visible column is focused. */
+    activateFocused(): boolean {
+        return this.activateColumn(this.grid.focusedColumn());
     }
 
     private moveTileFocus(move: (column: Column) => boolean): boolean {
@@ -847,11 +848,11 @@ export class Strip {
 
     /** Focus-stepping only moves Drift's own notion of the focused column (`Grid`) —
      * this is what also makes KWin actually hand keyboard focus to that column's window. */
-    private activateColumn(column: Column | null): void {
-        if (column !== null) {
-            this.registry.get(column.id, column.focusedTileId)?.activate();
-        }
+    private activateColumn(column: Column | null): boolean {
+        const win = column === null ? undefined : this.registry.get(column.id, column.focusedTileId);
+        win?.activate();
         this.revealFocused();
+        return win !== undefined;
     }
 
     cycleAlignLeft(): void {

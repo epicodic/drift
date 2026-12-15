@@ -148,8 +148,18 @@ describe('StripManager', () => {
 
         manager.remove(w1);
 
-        expect(created[0].removeWindow).toHaveBeenCalledWith(w1);
+        expect(created[0].removeWindow).toHaveBeenCalledWith(w1, false);
         expect(manager.ownerOf('w1')).toBeNull();
+    });
+
+    it("asks the owning strip stack to refocus the closed window's row when requested", () => {
+        const { manager, created } = makeManager();
+        const w1 = fakeWin('w1');
+        manager.addTo('a', 'd1', w1);
+
+        manager.remove(w1, true);
+
+        expect(created[0].removeWindow).toHaveBeenCalledWith(w1, true);
     });
 
     it('ignores removal of an unmanaged window', () => {

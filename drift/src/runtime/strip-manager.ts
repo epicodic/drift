@@ -100,12 +100,13 @@ export class StripManager {
         }
     }
 
-    remove(win: WindowAdapter): void {
+    /** `refocusRow`: see `StripStack.removeWindow`. */
+    remove(win: WindowAdapter, refocusRow = false): void {
         const key = this.ownerByWindow.get(win.id);
         if (key === undefined) {
             return;
         }
-        this.stacks.get(key)?.removeWindow(win);
+        this.stacks.get(key)?.removeWindow(win, refocusRow);
         this.ownerByWindow.delete(win.id);
     }
 

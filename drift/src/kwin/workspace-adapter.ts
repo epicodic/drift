@@ -92,6 +92,11 @@ export class WorkspaceAdapter {
         return Workspace.activeWindow ? new WindowAdapter(Workspace.activeWindow) : null;
     }
 
+    /** Leaves no window focused (KWin's `activateWindow(nullptr)` resets focus). */
+    clearActiveWindow(): void {
+        Workspace.activeWindow = null;
+    }
+
     onWindowAdded(handler: (window: WindowAdapter) => void): void {
         Workspace.windowAdded.connect((window) => handler(new WindowAdapter(window)));
     }

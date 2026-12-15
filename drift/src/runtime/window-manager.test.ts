@@ -34,6 +34,8 @@ interface FakeWin {
     disconnectActivities: ReturnType<typeof vi.fn>;
     disconnectDesktops: ReturnType<typeof vi.fn>;
     setKeepAbove: ReturnType<typeof vi.fn>;
+    /** Simulates KWin's `markAsDeleted()`, which runs before it hands focus to the next window. */
+    markDeleted: () => void;
 }
 
 function fakeWin(
@@ -46,6 +48,7 @@ function fakeWin(
         screenWidth?: number;
     } = {},
 ): FakeWin {
+    let deleted = false;
     let assignment = options.assignment === undefined ? { activity: 'a', desktop: 'd1' } : options.assignment;
     let activitiesHandler = (): void => {};
     let desktopsHandler = (): void => {};
@@ -67,6 +70,7 @@ function fakeWin(
             return disconnectDesktops;
         },
         setKeepAbove: vi.fn(),
+        isDeleted: () => deleted,
     } as unknown as WindowAdapter;
     return {
         win,
@@ -78,6 +82,9 @@ function fakeWin(
         disconnectActivities,
         disconnectDesktops,
         setKeepAbove: win.setKeepAbove as ReturnType<typeof vi.fn>,
+        markDeleted: () => {
+            deleted = true;
+        },
     };
 }
 
@@ -168,7 +175,7 @@ describe('WindowManager', () => {
 
         expect(win.disconnectActivities).toHaveBeenCalledTimes(1);
         expect(win.disconnectDesktops).toHaveBeenCalledTimes(1);
-        expect(sm.remove).toHaveBeenCalledWith(win.win);
+        expect(sm.remove).toHaveBeenCalledWith(win.win, false);
     });
 });
 
@@ -198,6 +205,88 @@ describe('WindowManager.activateWindow', () => {
 
         expect(manager.activateWindow(null)).toBe(false);
         expect(sm.activate).not.toHaveBeenCalled();
+    });
+});
+
+// KWin closes a window in this order: markAsDeleted(), then activateNextWindow() — which picks
+// the next window from its focus chain across the whole desktop, so possibly one in another row,
+// and emits windowActivated for it — and only then windowRemoved (B-18).
+describe('WindowManager — closing the active window', () => {
+    function closeScenario() {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings());
+        const closing = fakeWin('closing');
+        const next = fakeWin('next');
+        manager.addWindow(closing.win);
+        manager.addWindow(next.win);
+        manager.activateWindow(closing.win);
+        sm.activate.mockClear();
+        return { sm, manager, closing, next };
+    }
+
+    it("does not follow KWin's hand-off of focus to the next window while the active window closes", () => {
+        const { sm, manager, closing, next } = closeScenario();
+
+        closing.markDeleted();
+        const managed = manager.activateWindow(next.win);
+
+        expect(sm.activate).not.toHaveBeenCalled();
+        expect(managed).toBe(false);
+    });
+
+    it("refocuses the closed window's row when the active window is removed", () => {
+        const { sm, manager, closing, next } = closeScenario();
+
+        closing.markDeleted();
+        manager.activateWindow(next.win);
+        manager.removeWindow(closing.win);
+
+        expect(sm.remove).toHaveBeenCalledWith(closing.win, true);
+    });
+
+    it("refocuses the closed window's row when KWin found no window to hand focus to", () => {
+        const { sm, manager, closing } = closeScenario();
+
+        closing.markDeleted();
+        manager.activateWindow(null);
+        manager.removeWindow(closing.win);
+
+        expect(sm.remove).toHaveBeenCalledWith(closing.win, true);
+    });
+
+    it('does not refocus any row when a window that was not active closes', () => {
+        const { sm, manager, closing, next } = closeScenario();
+        manager.activateWindow(next.win);
+
+        closing.markDeleted();
+        manager.removeWindow(closing.win);
+
+        expect(sm.remove).toHaveBeenCalledWith(closing.win, false);
+    });
+
+    it('follows activations normally again once the closed window is gone', () => {
+        const { sm, manager, closing, next } = closeScenario();
+        closing.markDeleted();
+        manager.activateWindow(next.win);
+        manager.removeWindow(closing.win);
+
+        manager.activateWindow(next.win);
+
+        expect(sm.activate).toHaveBeenCalledWith(next.win);
+    });
+
+    it('still follows the hand-off when the closing active window is not tiled (e.g. undocked)', () => {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings());
+        const floating = fakeWin('floating', { tileable: false });
+        const next = fakeWin('next');
+        manager.addWindow(next.win);
+        manager.activateWindow(floating.win);
+
+        floating.markDeleted();
+        manager.activateWindow(next.win);
+
+        expect(sm.activate).toHaveBeenCalledWith(next.win);
     });
 });
 

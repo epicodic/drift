@@ -26,6 +26,11 @@ export class WindowManager {
     private readonly unsubscribeByWindow = new Map<string, () => void>();
     private readonly undocked = new Set<string>();
     private readonly windowRules: WindowRule[];
+    /** The window KWin last reported as active (managed or not), to recognize KWin's focus
+     * hand-off while it closes (see `activateWindow`). */
+    private activeWindow: WindowAdapter | null = null;
+    /** The tiled window that was active when it started closing, until its `windowRemoved`. */
+    private closingActiveWindowId: string | null = null;
 
     constructor(
         private readonly stripManager: StripManager,
@@ -70,13 +75,30 @@ export class WindowManager {
             this.unsubscribeByWindow.delete(win.id);
         }
         this.undocked.delete(win.id);
-        this.stripManager.remove(win);
+        const refocusRow = win.id === this.closingActiveWindowId;
+        if (refocusRow) {
+            this.closingActiveWindowId = null;
+        }
+        if (win.id === this.activeWindow?.id) {
+            this.activeWindow = null;
+        }
+        this.stripManager.remove(win, refocusRow);
     }
 
     /** Returns whether `win` was actually a Drift-managed window — used to gate the
      * focus-flash highlight to managed windows only (docs:
      * 2026-09-05-focus-flash-highlight-design). */
     activateWindow(win: WindowAdapter | null): boolean {
+        const previous = this.activeWindow;
+        this.activeWindow = win;
+        // KWin closes a window as markAsDeleted() → activateNextWindow() → windowRemoved. The
+        // next window comes from KWin's focus chain for the whole desktop, so it can sit in
+        // another row, and following it would page there. Ignore this hand-off: removeWindow
+        // then refocuses the closed window's own row instead (backlog B-18).
+        if (previous !== null && this.stripManager.ownerOf(previous.id) !== null && previous.isDeleted()) {
+            this.closingActiveWindowId = previous.id;
+            return false;
+        }
         if (win === null) {
             return false;
         }

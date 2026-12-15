@@ -35,6 +35,12 @@ export class WindowAdapter {
         return this.window;
     }
 
+    /** True once KWin has started tearing the window down (closed or crashed) — it is still
+     * reachable, but `windowRemoved` for it is about to follow. */
+    isDeleted(): boolean {
+        return this.window.deleted;
+    }
+
     /** A normal, non-transient, non-fullscreen window that Drift should tile. */
     isTileable(): boolean {
         return (
