@@ -127,14 +127,6 @@ or include it deliberately if you want the GIF to show the hide behavior too —
 **IN:** just before the first `Meta+Right`. **OUT:** just after the second flash finishes fading.
 **Target length:** 4-6s — this one should be short and tight, it's a single visual effect, not a workflow.
 
-### Scene K — `debug-console.gif`
-
-**Setup:** continue from any prior state, five columns. Enable `debugConsoleEnabled` in the settings dialog's
-Debug tab beforehand and restart the script, so the console overlay is already showing when the scene starts.
-**Action:** `Meta+Right` a couple of times so the console's live values visibly update.
-**IN:** just before the first `Meta+Right`. **OUT:** just after the last value update settles.
-**Target length:** 6-8s.
-
 ### Scene L — `undock-redock.gif`
 
 **Setup:** continue from prior state. Focus Gwenview.
@@ -217,7 +209,6 @@ Use `scale=800:-1` instead of `720` only for `hero-demo.gif`, matching the width
 | H | `strip-navigation.gif` | 720 |
 | I | `minimap.gif` | 720 |
 | J | `focus-flash.gif` | 720 |
-| K | `debug-console.gif` | 720 |
 | L | `undock-redock.gif` | 720 |
 | M | `settings-dialog.gif` | 720 |
 | N | `multi-monitor.gif` | 720 |
