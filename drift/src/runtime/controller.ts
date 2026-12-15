@@ -4,6 +4,7 @@
 
 import type { Settings } from '../config/settings';
 import { rectsEqualRounded, type Rect } from '../core/coordinates';
+import type { WindowMarks } from '../core/window-marks';
 import { debug } from '../debug';
 import { createWindowMarks } from '../kwin/mark-store';
 import { createFocusFlashOverlay, type FocusFlashOverlay } from '../kwin/focus-flash-overlay';
@@ -15,6 +16,7 @@ import { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { ANIMATION_TICK_MS } from '../viewport/shared-ticker';
 import { registerShortcuts } from '../input/shortcuts';
 import { stripHue, stripLabel } from '../ui/strip-identity';
+import { adoptRunningWindows } from './adopt-windows';
 import { logStateSnapshot } from './state-snapshot';
 import type { StripStack } from './strip-stack';
 import { StripManager } from './strip-manager';
@@ -46,6 +48,7 @@ export class Controller {
     private readonly pullIndicatorOverlay: PullIndicatorOverlay;
     private readonly areaRecheckTimer: { start(intervalMs: number, onTick: () => void): void; stop(): void };
     private area: Rect;
+    private readonly marks: WindowMarks;
 
     constructor(
         private readonly root: QmlObject,
@@ -83,7 +86,7 @@ export class Controller {
             settings.pullIndicatorEnabled,
         );
         this.transientLinks = new TransientLinks();
-        const marks = createWindowMarks(root);
+        this.marks = createWindowMarks(root);
         this.stripManager = new StripManager(
             this.area,
             settings,
@@ -100,13 +103,26 @@ export class Controller {
                 ),
             this.pullIndicatorOverlay,
             (trigger) => logStateSnapshot(trigger, this.stripManager, this.workspaceAdapter),
-            marks,
+            this.marks,
         );
-        this.windowManager = new WindowManager(this.stripManager, settings, marks);
+        this.windowManager = new WindowManager(this.stripManager, settings, this.marks);
         this.areaRecheckTimer = createQmlTimer(root);
     }
 
     start(): void {
+        // Before any workspace signal is connected: start() runs synchronously, so no windowAdded can arrive
+        // in between, and a window reported again later is already managed (WindowManager's admission guard).
+        try {
+            adoptRunningWindows({
+                workspace: this.workspaceAdapter,
+                windowManager: this.windowManager,
+                stripManager: this.stripManager,
+                marks: this.marks,
+                area: this.area,
+            });
+        } catch (error) {
+            debug(`adoption: failed (${String(error)})`);
+        }
         initWorkspaceSignals(
             this.windowManager,
             this.stripManager,
