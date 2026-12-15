@@ -77,11 +77,12 @@ describe('WindowAdapter.id', () => {
         expect(typeof adapter.id).toBe('string');
     });
 
-    it('gives equal ids for two adapters of the same window', () => {
-        const uuid = { toString: () => '{b6611de8-0000-4000-8000-000000000001}' };
-        const window = createWindow({ internalId: uuid });
+    it('gives equal ids for two id wrapper objects with the same text', () => {
+        // KWin hands out a fresh QUuid wrapper on each read; equal text must give equal ids.
+        const first = createWindow({ internalId: { toString: () => '{b6611de8-0000-4000-8000-000000000001}' } });
+        const second = createWindow({ internalId: { toString: () => '{b6611de8-0000-4000-8000-000000000001}' } });
 
-        expect(new WindowAdapter(window).id).toBe(new WindowAdapter(window).id);
+        expect(new WindowAdapter(first).id).toBe(new WindowAdapter(second).id);
     });
 });
 

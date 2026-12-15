@@ -17,7 +17,10 @@ export interface SqlTransaction {
     executeSql(sql: string, args?: readonly unknown[]): SqlResult;
 }
 
-/** The part of Qt's LocalStorage database the sink uses: commits when the callback returns, rolls back and rethrows when it throws. */
+/**
+ * The part of Qt's LocalStorage database the stores use: commits when the callback returns, rolls back and rethrows
+ * when it throws.
+ */
 export interface SqlDatabase {
     transaction(callback: (tx: SqlTransaction) => void): void;
 }
@@ -38,7 +41,7 @@ interface QmlLocalStorageHelper extends QmlObject {
 export type LocalStorageOpener = (name: string, version: string, description: string) => SqlDatabase;
 
 /**
- * Builds the QML LocalStorage helper once, parented to `root`, and returns an opener that uses it.
+ * Builds a QML LocalStorage helper parented to `root`, once per opener, and returns an opener that uses it.
  * Throws if the helper cannot be built; callers decide how to degrade.
  */
 export function createLocalStorageOpener(root: QmlObject): LocalStorageOpener {

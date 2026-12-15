@@ -198,14 +198,40 @@ describe('openMarkStore batch', () => {
 
 describe('openMarkStore failures', () => {
     it('starts empty and memory-only when the database cannot be opened', () => {
+        let opens = 0;
         const marks = openMarkStore(() => {
+            opens += 1;
             throw new Error('no LocalStorage');
         });
 
         marks.add('{a}', 'skipTaskbar');
+        marks.remove('{a}', 'skipTaskbar');
+        marks.add('{b}', 'undocked');
 
-        expect(marks.has('{a}', 'skipTaskbar')).toBe(true);
-        expect(lines.some((line) => line.includes('window marks: store unavailable, starting empty'))).toBe(true);
+        expect(marks.has('{b}', 'undocked')).toBe(true);
+        expect(opens).toBe(1);
+        expect(lines.filter((line) => line.includes('window marks:'))).toEqual([
+            expect.stringContaining('window marks: store unavailable, starting empty'),
+        ]);
+    });
+
+    it('starts empty, logs once and never writes when creating the table fails', () => {
+        const fake = new FakeMarkDatabase();
+        fake.rows = [{ window: '{a}', mark: 'skipTaskbar' }];
+        fake.failing.add(SQL_CREATE_MARKS);
+        const { marks, setupTransactions } = opened(fake);
+
+        marks.add('{b}', 'undocked');
+        marks.forgetWindow('{b}');
+        marks.add('{c}', 'skipTaskbar');
+
+        expect(marks.has('{a}', 'skipTaskbar')).toBe(false);
+        expect(marks.has('{c}', 'skipTaskbar')).toBe(true);
+        expect(fake.writes()).toEqual([]);
+        expect(fake.transactions).toBe(setupTransactions);
+        expect(lines.filter((line) => line.includes('window marks:'))).toEqual([
+            expect.stringContaining('window marks: store unavailable, starting empty'),
+        ]);
     });
 
     it('starts empty and never writes when the read fails', () => {
@@ -238,6 +264,27 @@ describe('openMarkStore failures', () => {
             { window: '{a}', mark: 'undocked' },
             { window: '{b}', mark: 'undocked' },
         ]);
+    });
+
+    it('nets a retained failed add against a later remove of the same mark: nothing is written', () => {
+        const fake = new FakeMarkDatabase();
+        const { marks } = opened(fake);
+        fake.failing.add(SQL_INSERT_MARK);
+        marks.add('{a}', 'undocked');
+        const writesAfterFailure = fake.writes().length;
+        const transactionsAfterFailure = fake.transactions;
+
+        fake.failing.clear();
+        marks.remove('{a}', 'undocked');
+
+        expect(fake.writes()).toHaveLength(writesAfterFailure);
+        expect(fake.transactions).toBe(transactionsAfterFailure);
+        expect(fake.rows).toEqual([]);
+        expect(marks.has('{a}', 'undocked')).toBe(false);
+
+        marks.add('{b}', 'undocked');
+        expect(fake.writes().slice(writesAfterFailure)).toEqual([{ sql: SQL_INSERT_MARK, args: ['{b}', 'undocked'] }]);
+        expect(fake.rows).toEqual([{ window: '{b}', mark: 'undocked' }]);
     });
 
     it('stops writing after three consecutive failed transactions', () => {
