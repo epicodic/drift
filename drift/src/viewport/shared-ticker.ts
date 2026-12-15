@@ -35,7 +35,10 @@ export class SharedTicker {
                 }
             },
             stop: () => {
-                this.callbacks.delete(id);
+                // An idle handle leaves the real timer alone: another ticker may share it.
+                if (!this.callbacks.delete(id)) {
+                    return;
+                }
                 if (this.callbacks.size === 0) {
                     this.timer.stop();
                 }

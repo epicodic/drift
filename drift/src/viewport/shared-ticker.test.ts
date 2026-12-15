@@ -146,3 +146,21 @@ describe('SharedTicker.stopAll', () => {
         expect(timer.stop).not.toHaveBeenCalled();
     });
 });
+
+describe('SharedTicker sharing one timer with another ticker', () => {
+    it('does not stop the shared timer when an idle handle stops while the other ticker animates', () => {
+        const timer = new FakeTimer();
+        const animating = new SharedTicker(timer, 16);
+        const idle = new SharedTicker(timer, 16);
+        let ticks = 0;
+        animating.subscribe().start(16, () => {
+            ticks += 1;
+        });
+
+        idle.subscribe().stop();
+        timer.fire();
+
+        expect(timer.stopped).toBe(false);
+        expect(ticks).toBe(1);
+    });
+});
