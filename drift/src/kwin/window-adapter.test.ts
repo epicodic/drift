@@ -33,6 +33,8 @@ function createWindow(overrides: Partial<Window> = {}): Window {
         desktopsChanged: { connect: () => {}, disconnect: () => {} },
         interactiveMoveResizeStarted: { connect: () => {}, disconnect: () => {} },
         interactiveMoveResizeFinished: { connect: () => {}, disconnect: () => {} },
+        transientChanged: { connect: () => {}, disconnect: () => {} },
+        outputChanged: { connect: () => {}, disconnect: () => {} },
         transient: false,
         transientFor: null,
         fullScreen: false,

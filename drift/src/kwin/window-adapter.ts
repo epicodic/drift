@@ -4,6 +4,8 @@
 // Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { Rect } from '../core/coordinates';
+import { debug, isLogEnabled } from '../debug';
+import { formatWindow, windowFields } from '../debug/log-format';
 import { logCall, logSignal } from './boundary-log';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
@@ -223,6 +225,25 @@ export class WindowAdapter {
         };
         this.window.fullScreenChanged.connect(wrapped);
         return () => this.window.fullScreenChanged.disconnect(wrapped);
+    }
+
+    /** Logging-only connections (story 001, DEC-6): records transient-parent and output changes, which
+     * Drift does not otherwise handle. Connects nothing unless logging was enabled at Drift start; never
+     * disconnected, KWin drops the connections when it destroys the window. */
+    watchChangesForLog(): void {
+        if (!isLogEnabled()) {
+            return;
+        }
+        try {
+            this.window.transientChanged.connect(() => {
+                logSignal('transientChanged', this, () => windowFields('transientFor', this.transientFor()));
+            });
+            this.window.outputChanged.connect(() => {
+                logSignal('outputChanged', this, () => ({ output: this.output().name }));
+            });
+        } catch (error) {
+            debug(`logging-only connections failed ${formatWindow(this)} error=${String(error)}`);
+        }
     }
 
     /** Makes this the workspace's active window (real KWin/keyboard focus, not just Drift's
