@@ -601,3 +601,90 @@ describe('WindowManager undock marks', () => {
         expect(marks.has('w2', 'skipTaskbar')).toBe(false);
     });
 });
+
+describe('WindowManager adoption admission', () => {
+    it('ignores a window that is not tileable', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1', { tileable: false });
+
+        expect(new WindowManager(sm.manager, fakeSettings()).admitForAdoption(win.win)).toEqual({ kind: 'ignored' });
+    });
+
+    it('reports a tile candidate with its assignment and rule, without placing it', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1', { resourceClass: 'slack' });
+        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"slack","width":900}]'));
+
+        const admission = wm.admitForAdoption(win.win);
+
+        expect(admission.kind).toBe('tile');
+        if (admission.kind === 'tile') {
+            expect(admission.assignment).toEqual({ activity: 'a', desktop: 'd1' });
+            expect(admission.rule?.width).toBe(900);
+        }
+        expect(sm.addTo).not.toHaveBeenCalled();
+        expect(sm.applyRuleOverrides).not.toHaveBeenCalled();
+    });
+
+    it('reports an unassigned window and keeps it managed for a later assignment', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1', { assignment: null });
+        const wm = new WindowManager(sm.manager, fakeSettings());
+
+        expect(wm.admitForAdoption(win.win)).toEqual({ kind: 'unassigned' });
+        win.setAssignment({ activity: 'a', desktop: 'd2' });
+        win.fireDesktops();
+        expect(sm.addTo).toHaveBeenCalledWith('a', 'd2', win.win);
+    });
+
+    it('floats a window matched by a float rule, without a mark', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const win = fakeWin('w1', { resourceClass: 'floaty' });
+        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"floaty","float":true}]'), marks);
+
+        expect(wm.admitForAdoption(win.win)).toEqual({ kind: 'rule-float' });
+        expect(win.setKeepAbove).toHaveBeenCalledWith(true);
+        expect(marks.has('w1', 'undocked')).toBe(false);
+        expect(sm.addTo).not.toHaveBeenCalled();
+    });
+
+    it('manages an admitted window once: a later addWindow is a no-op', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1');
+        const wm = new WindowManager(sm.manager, fakeSettings());
+
+        wm.admitForAdoption(win.win);
+        wm.addWindow(win.win);
+
+        expect(sm.addTo).not.toHaveBeenCalled();
+    });
+
+    it('registers a marked undocked window without touching keepAbove, and redocks it on toggle', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        marks.add('w1', 'undocked');
+        const win = fakeWin('w1');
+        const wm = new WindowManager(sm.manager, fakeSettings(), marks);
+
+        expect(wm.adoptUndocked(win.win)).toBe(true);
+        expect(win.setKeepAbove).not.toHaveBeenCalled();
+        expect(sm.addTo).not.toHaveBeenCalled();
+        expect(marks.has('w1', 'undocked')).toBe(true);
+
+        wm.addWindow(win.win);
+        expect(sm.addTo).not.toHaveBeenCalled();
+
+        wm.toggleFloating(win.win);
+        expect(sm.addTo).toHaveBeenCalledWith('a', 'd1', win.win);
+        expect(win.setKeepAbove).toHaveBeenCalledWith(false);
+        expect(marks.has('w1', 'undocked')).toBe(false);
+    });
+
+    it('does not register an undocked window that is not tileable', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1', { tileable: false });
+
+        expect(new WindowManager(sm.manager, fakeSettings()).adoptUndocked(win.win)).toBe(false);
+    });
+});

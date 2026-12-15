@@ -25,6 +25,23 @@ import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { StripManager } from './strip-manager';
 
+/** How adoption treats an already-open window. `tile` and `unassigned` windows are now managed (a later
+ * `windowAdded` for them is a no-op); `rule-float` windows are floated as on open. */
+export type AdoptionAdmission =
+    | { readonly kind: 'ignored' }
+    | { readonly kind: 'rule-float' }
+    | { readonly kind: 'unassigned' }
+    | {
+          readonly kind: 'tile';
+          readonly assignment: { readonly activity: string; readonly desktop: string };
+          readonly rule: WindowRule | null;
+      };
+
+type Admission =
+    | { readonly kind: 'ignored' }
+    | { readonly kind: 'rule-float' }
+    | { readonly kind: 'tile'; readonly rule: WindowRule | null };
+
 export class WindowManager {
     private readonly unsubscribeByWindow = new Map<string, () => void>();
     private readonly undocked = new Set<string>();
@@ -46,31 +63,36 @@ export class WindowManager {
     }
 
     addWindow(win: WindowAdapter): void {
-        if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
-            return;
-        }
-        const disconnectActivities = win.onActivitiesChanged(() => this.reassign(win));
-        const disconnectDesktops = win.onDesktopsChanged(() => this.reassign(win));
-        this.unsubscribeByWindow.set(win.id, () => {
-            disconnectActivities();
-            disconnectDesktops();
-        });
-
-        const rule = matchRule(this.windowRules, win.resourceClass, win.caption);
-        if (rule?.screen !== undefined) {
-            debug(
-                `windowRules: rule matched with screen=${rule.screen}, but cross-monitor placement isn't implemented ` +
-                    formatWindow(win),
-            );
-        }
-        if (rule?.float === true) {
-            this.undock(win);
+        const admission = this.admit(win);
+        if (admission.kind !== 'tile') {
             return;
         }
         this.place(win);
-        if (rule !== null) {
-            this.applyColumnOverrides(win, rule);
+        if (admission.rule !== null) {
+            this.applyColumnOverrides(win, admission.rule);
         }
+    }
+
+    /** Admits a window found at start: same eligibility, subscription and float rule as `addWindow`, but
+     * leaves placement to the adoption build. */
+    admitForAdoption(win: WindowAdapter): AdoptionAdmission {
+        const admission = this.admit(win);
+        if (admission.kind !== 'tile') {
+            return admission;
+        }
+        const assignment = win.singleAssignment();
+        return assignment === null ? { kind: 'unassigned' } : { kind: 'tile', assignment, rule: admission.rule };
+    }
+
+    /** Registers a window the user had undocked before Drift started: it stays floating with its
+     * keepAbove as it is, and the undock toggle redocks it. False when the window is not eligible. */
+    adoptUndocked(win: WindowAdapter): boolean {
+        if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
+            return false;
+        }
+        this.subscribe(win);
+        this.undocked.add(win.id);
+        return true;
     }
 
     removeWindow(win: WindowAdapter): void {
@@ -137,6 +159,34 @@ export class WindowManager {
         this.marks.add(win.id, 'undocked');
     }
 
+    private admit(win: WindowAdapter): Admission {
+        if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
+            return { kind: 'ignored' };
+        }
+        this.subscribe(win);
+        const rule = matchRule(this.windowRules, win.resourceClass, win.caption);
+        if (rule?.screen !== undefined) {
+            debug(
+                `windowRules: rule matched with screen=${rule.screen}, but cross-monitor placement isn't implemented ` +
+                    formatWindow(win),
+            );
+        }
+        if (rule?.float === true) {
+            this.undock(win);
+            return { kind: 'rule-float' };
+        }
+        return { kind: 'tile', rule };
+    }
+
+    private subscribe(win: WindowAdapter): void {
+        const disconnectActivities = win.onActivitiesChanged(() => this.reassign(win));
+        const disconnectDesktops = win.onDesktopsChanged(() => this.reassign(win));
+        this.unsubscribeByWindow.set(win.id, () => {
+            disconnectActivities();
+            disconnectDesktops();
+        });
+    }
+
     private place(win: WindowAdapter): void {
         const assignment = win.singleAssignment();
         if (assignment !== null) {
@@ -171,7 +221,7 @@ export class WindowManager {
 
     /** Resolves and applies a matched rule's `width`/`align` to the column `win` was just
      * placed into — distinct from `StripManager.applyRuleOverrides`, which this delegates
-     * to once both fields are resolved. Screen handling lives in `addWindow`, not here,
+     * to once both fields are resolved. Screen handling lives in `admit`, not here,
      * since it must run even when the rule also floats the window (docs:
      * 2026-09-06-window-rules-design). */
     private applyColumnOverrides(win: WindowAdapter, rule: WindowRule): void {

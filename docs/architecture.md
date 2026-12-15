@@ -93,7 +93,7 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 | [`drift/src/ui/`](../drift/src/ui) | Pure, KWin-free view-model builders consumed by the `kwin/` overlays: `buildMinimapSnapshot` (minimap.ts) and `flashOpacity` (focus-flash.ts). Fully unit-tested, mirroring `drift/src/debug/`'s role. |
 | [`drift/src/input/`](../drift/src/input) | Wires KWin interaction events (drag lifecycle, global shortcuts) to `core`/`viewport` calls, including drag-reorder (`drag.ts`) and drag-to-stack's hover resolution (`drag-hover.ts`). |
 | [`drift/src/config/`](../drift/src/config) | Settings defaults and `kwinrc` config loading. |
-| [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), and `WindowManager` (routes/reassigns windows to stacks). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
+| [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), `WindowManager` (routes/reassigns windows to stacks), and `adopt-windows` (adopts the windows already open when Drift starts). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
 | [`drift/src/utils/`](../drift/src/utils) | Small cross-cutting helpers: `SignalManager`, which tracks adapter disconnect thunks and tears them all down in one call. |
 | [`drift/src/debug/`](../drift/src/debug) | Tiling-state model for the REQ-7 snapshots in the diagnostic log (`buildRowSnapshot`; formatted by `formatSnapshot`), and `log-format.ts`, the pure entry formatter shared by the boundary log and runtime code (window identity `win=<id> class=<resourceClass> title="<caption>"`, rects, `key=value` fields). `drift/src/debug.ts` is the single diagnostic log channel; entries go to an injected sink. With logging on, `kwin/log-sink.ts` and `kwin/log-store-sink.ts` store them in a LocalStorage database (WAL, one transaction per entry, newest 10 MB kept), and `drift/bin/export-log.py` prints them. |
 | [`drift/src/main.ts`](../drift/src/main.ts) | Entry point (`init`) called by the QML host. Reads settings, calls `startLog`, then constructs and starts the `Controller`; contains no other logic. |
@@ -108,6 +108,15 @@ A window's marks are dropped when it closes; windows floated by a rule are not m
 `kwin/mark-store.ts` keeps the marks in memory and writes each effective change to the LocalStorage database `drift-marks`, separate from the diagnostic log; a row switch writes in one transaction.
 If the database cannot be opened or read, Drift starts with no marks and keeps them in memory only; failed writes are logged and retried, and after three failures in a row the store stops writing for the session.
 Window ids are the string form of KWin's `internalId` (`WindowAdapter.id`).
+
+When Drift starts, `runtime/adopt-windows.ts` adopts the windows that are already open, before any workspace signal is connected.
+It clears `skipTaskbar` on windows marked `skipTaskbar` and drops the marks of windows that no longer exist.
+Windows marked `undocked` stay floating with their keep-above state, and the undock toggle redocks them; windows matched by a `float` rule are floated as on open.
+The remaining tileable windows are grouped into rows, columns and stacks from their geometry (`core/adoption.ts`, measured against the unmargined working area that also spaces the rows).
+`StripManager.adopt`, `StripStack.adopt` and `Strip.adoptColumns` build them in one pass, with rule widths applied and the rule alignment of each row's focused column.
+The active window keeps focus and its row becomes active; Drift activates no window.
+Each row renders once without animation through `GeometrySync.applyIfMoved`, so a window already in place gets no geometry write.
+A failure is logged, and Drift keeps tiling windows opened afterwards.
 
 ## Data Flow
 

@@ -13,6 +13,7 @@ import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
 import { NOOP_PULL_INDICATOR, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
+import type { AdoptionBuildStack, AdoptionRenderCount } from './adoption-build';
 import type { SnapshotLogger } from './state-snapshot';
 import { StripStack } from './strip-stack';
 import { TransientLinks } from './transient-links';
@@ -100,6 +101,39 @@ export class StripManager {
         const key = this.keyOf(activity, desktop);
         this.stack(key).addWindow(win);
         this.ownerByWindow.set(win.id, key);
+    }
+
+    /** Builds the adopted stacks and records their windows' owners; returns the summed write counts.
+     * Owners are recorded for every window the strip stack holds, even when its build throws part-way,
+     * so those windows can still be removed or moved. */
+    adopt(stacks: readonly AdoptionBuildStack[]): AdoptionRenderCount {
+        const total: AdoptionRenderCount = { written: 0, inPlace: 0 };
+        for (const build of stacks) {
+            const key = this.keyOf(build.activity, build.desktop);
+            const stack = this.stack(key);
+            try {
+                const count = stack.adopt(build.rows, build.activeRow);
+                if (count !== null) {
+                    total.written += count.written;
+                    total.inPlace += count.inPlace;
+                }
+            } finally {
+                this.recordAdoptedOwners(stack, key, build);
+            }
+        }
+        return total;
+    }
+
+    private recordAdoptedOwners(stack: StripStack, key: string, build: AdoptionBuildStack): void {
+        for (const row of build.rows) {
+            for (const column of row.columns) {
+                for (const tile of column.tiles) {
+                    if (stack.stripIndexOf(tile.win.id) !== null) {
+                        this.ownerByWindow.set(tile.win.id, key);
+                    }
+                }
+            }
+        }
     }
 
     /** Applies a matched window rule's width/align overrides to the column that owns

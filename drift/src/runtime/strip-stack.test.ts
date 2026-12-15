@@ -8,6 +8,7 @@ import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { stripHue, stripLabel } from '../ui/strip-identity';
 import type { Timer } from '../viewport/animator';
+import type { AdoptionBuildRow } from './adoption-build';
 import type { StripDragHooks, Strip } from './strip';
 import { StripStack, type StripFactory } from './strip-stack';
 
@@ -91,6 +92,8 @@ interface FakeStrip {
     setFocusedColumnWidth: ReturnType<typeof vi.fn>;
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
+    adoptColumns: ReturnType<typeof vi.fn>;
+    renderAdopted: ReturnType<typeof vi.fn>;
 }
 
 function fakeStrip(): FakeStrip {
@@ -137,7 +140,12 @@ function fakeStrip(): FakeStrip {
         setFocusedColumnWidth: vi.fn(),
         alignFocusedColumn: vi.fn(),
         updateArea: vi.fn(),
+        adoptColumns: vi.fn(),
+        renderAdopted: vi.fn(() => ({ written: 1, inPlace: 1 })),
     };
+    fns.adoptColumns.mockImplementation((row: AdoptionBuildRow) => {
+        fns.windowIds.mockReturnValue(row.columns.flatMap((column) => column.tiles.map((tile) => tile.win.id)));
+    });
     const strip = { ...fns } as unknown as Strip;
     return { strip, ...fns };
 }
@@ -1352,5 +1360,74 @@ describe('StripStack.setFocusedColumnWidth / alignFocusedColumn', () => {
         stack.alignFocusedColumn('left');
 
         expect(created[0].alignFocusedColumn).toHaveBeenCalledWith('left');
+    });
+});
+
+describe('StripStack.adopt', () => {
+    function buildRow(index: number, ids: string[]): AdoptionBuildRow {
+        return {
+            index,
+            focusWindowId: null,
+            columns: ids.map((id) => ({ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] })),
+        };
+    }
+
+    it('creates rows at the given indices and makes the given row active without switching', () => {
+        const onActive = vi.fn();
+        const onSnapshot = vi.fn();
+        const { marks, log } = trackedMarks();
+        const { stack, created } = makeStack({}, onActive, onSnapshot, marks);
+        const above = buildRow(-1, ['w1']);
+        const below = buildRow(2, ['w2']);
+
+        const count = stack.adopt([above, below], 2);
+
+        expect(created).toHaveLength(3); // strip 0 (eager), -1, 2
+        expect(created[1].adoptColumns).toHaveBeenCalledWith(above, expect.anything());
+        expect(created[2].adoptColumns).toHaveBeenCalledWith(below, expect.anything());
+        expect(stack.activeIndex()).toBe(2);
+        expect(stack.stripIndexOf('w1')).toBe(-1);
+        expect(stack.stripIndexOf('w2')).toBe(2);
+        expect(onActive).not.toHaveBeenCalled();
+        expect(onSnapshot).not.toHaveBeenCalled();
+        expect(log).toEqual(['batch', 'add w1 skipTaskbar', 'remove w2 skipTaskbar', 'end']);
+        expect(created[1].setSkipTaskbar).toHaveBeenCalledWith(true);
+        expect(created[2].setSkipTaskbar).toHaveBeenCalledWith(false);
+        expect(count).toEqual({ written: 2, inPlace: 2 });
+    });
+
+    it('renders every row once at its resting offset and prunes the empty strip 0', () => {
+        const { stack, created } = makeStack();
+
+        stack.adopt([buildRow(-1, ['w1']), buildRow(2, ['w2'])], 2);
+
+        expect(created[0].renderAdopted).not.toHaveBeenCalled();
+        expect(created[1].renderAdopted).toHaveBeenCalledTimes(1);
+        expect(created[1].renderAdopted).toHaveBeenCalledWith(3000); // camera 2000 − (−1 × 1000)
+        expect(created[2].renderAdopted).toHaveBeenCalledWith(0);
+        for (const strip of created) {
+            expect(strip.render).not.toHaveBeenCalled();
+            expect(strip.addWindow).not.toHaveBeenCalled();
+            expect(strip.activateWindow).not.toHaveBeenCalled();
+        }
+    });
+
+    it('keeps an empty active row', () => {
+        const { stack, created } = makeStack();
+
+        stack.adopt([buildRow(0, ['w1'])], 1);
+
+        expect(stack.activeIndex()).toBe(1);
+        expect(created).toHaveLength(2);
+        expect(created[1].renderAdopted).toHaveBeenCalledWith(0);
+        expect(created[0].renderAdopted).toHaveBeenCalledWith(1000);
+    });
+
+    it('skips a stack that already holds a window', () => {
+        const { stack, created } = makeStack();
+        stack.addWindow(fakeWin('x'));
+
+        expect(stack.adopt([buildRow(0, ['w1'])], 0)).toBeNull();
+        expect(created[0].adoptColumns).not.toHaveBeenCalled();
     });
 });
