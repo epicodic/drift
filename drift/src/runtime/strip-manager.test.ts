@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { Rect } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
 import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
@@ -121,6 +122,29 @@ describe('StripManager', () => {
         (received[0] as (trigger: SnapshotTrigger) => void)('drag-start');
 
         expect(triggers).toEqual(['drag-start']);
+    });
+
+    it('passes its window marks to every stack it creates', () => {
+        const marks = createMemoryWindowMarks();
+        const received: unknown[] = [];
+        const manager = new StripManager(
+            AREA,
+            SETTINGS,
+            fakeTimer(),
+            fakeWorkspaceAdapter('a', 'd1'),
+            (...args) => {
+                received.push(args[8]);
+                return fakeStripStack().stack;
+            },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            marks,
+        );
+        manager.addTo('a', 'd1', fakeWin('w1'));
+
+        expect(received).toEqual([marks]);
     });
 
     it('snapshotStacks returns one stack per key, split into activity and desktop and sorted by key', () => {

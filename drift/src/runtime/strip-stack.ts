@@ -11,6 +11,8 @@
 
 import type { Rect, EdgeDirection } from '../core/coordinates';
 import { edgeDirection } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
+import type { WindowMarks } from '../core/window-marks';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
 import type { StackSnapshot } from '../debug/snapshot';
@@ -63,6 +65,7 @@ export class StripStack {
         private readonly onActiveIndexChanged: (index: number, direction: EdgeDirection) => void = () => {},
         private readonly pullIndicator: PullIndicatorOverlay = NOOP_PULL_INDICATOR,
         private readonly onSnapshot: SnapshotLogger = () => {},
+        private readonly marks: WindowMarks = createMemoryWindowMarks(),
     ) {
         this.ticker = new SharedTicker(timer, ANIMATION_TICK_MS);
         this.verticalAnimator = new Animator(
@@ -76,6 +79,7 @@ export class StripStack {
 
     addWindow(win: WindowAdapter): void {
         win.setSkipTaskbar(false);
+        this.marks.remove(win.id, 'skipTaskbar');
         this.activeStrip().addWindow(win, false, this.stripDragHooks());
         this.stripByWindow.set(win.id, this.activeStripIndex);
     }
@@ -351,8 +355,16 @@ export class StripStack {
         // offset. The animator's own ticks take over from here once it starts below.
         this.strips.get(newIndex)?.render(excludeWindowId, true, this.restingOffset(fromCameraY, newIndex));
         this.snapRestingStrips(oldIndex, newIndex);
-        this.strips.get(oldIndex)?.setSkipTaskbar(true);
-        this.strips.get(newIndex)?.setSkipTaskbar(false);
+        const oldStrip = this.strips.get(oldIndex);
+        const newStrip = this.strips.get(newIndex);
+        this.marks.batch(() => {
+            if (oldStrip !== undefined) {
+                this.hideRow(oldStrip);
+            }
+            if (newStrip !== undefined) {
+                this.showRow(newStrip);
+            }
+        });
         // Must be set before verticalAnimator.animate(): animate() can finish synchronously
         // (calling applyVerticalOffset immediately) when durationMs <= 0, and applyVerticalOffset
         // reads transitionStrips/transitionExcludeWindowId — reordering these lines would render
@@ -362,6 +374,22 @@ export class StripStack {
         this.verticalAnimator.animate(fromCameraY, newIndex * this.area.height, this.settings.animationDurationMs);
         // Leaving an unpopulated strip prunes it, so plain navigation never accumulates empty strips.
         this.pruneIfEmpty(oldIndex);
+    }
+
+    /** Hides a parked row from the taskbar and records Drift's mark on each of its windows (ADR-1). */
+    private hideRow(strip: Strip): void {
+        strip.setSkipTaskbar(true);
+        for (const windowId of strip.windowIds()) {
+            this.marks.add(windowId, 'skipTaskbar');
+        }
+    }
+
+    /** Shows the active row in the taskbar and clears Drift's mark on each of its windows. */
+    private showRow(strip: Strip): void {
+        strip.setSkipTaskbar(false);
+        for (const windowId of strip.windowIds()) {
+            this.marks.remove(windowId, 'skipTaskbar');
+        }
     }
 
     private applyVerticalOffset(cameraY: number): void {

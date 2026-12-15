@@ -694,6 +694,16 @@ describe('Strip', () => {
         expect(setSkipTaskbar2).toHaveBeenCalledWith(true);
     });
 
+    it('lists the ids of the windows it holds', () => {
+        const strip = new Strip(AREA, SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        const win1 = fakeWindow('a');
+        const win2 = fakeWindow('b');
+        strip.addWindow(win1.adapter);
+        strip.addWindow(win2.adapter);
+
+        expect([...strip.windowIds()].sort()).toEqual(['a', 'b']);
+    });
+
     describe('cycleAlignLeft / cycleAlignRight', () => {
         it('cycles a single oversized column through left/center/right and stops at both edges', () => {
             const strip = new Strip(AREA, INSTANT_SETTINGS, fakeTimer(), fakeWorkspaceAdapter());

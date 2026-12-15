@@ -596,6 +596,11 @@ export class Strip {
         }
     }
 
+    /** Ids of every window this strip holds; the same windows `setSkipTaskbar` changes. */
+    windowIds(): string[] {
+        return this.registry.windows().map((win) => win.id);
+    }
+
     activateWindow(win: WindowAdapter): void {
         const location = this.registry.tileOf(win.id);
         if (location === null) {
