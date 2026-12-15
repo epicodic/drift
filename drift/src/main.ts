@@ -2,7 +2,7 @@
 // (docs §6.2), receiving the QML root as the parent for runtime QML objects, and the
 // resolved URL of `ui/main.qml`'s own directory (used to locate shipped sibling files
 // like contents/bin/setup-shortcuts.sh). All orchestration now lives in runtime/ —
-// this file only boots the Controller.
+// this file only boots the Controller and starts the log channel.
 
 import { loadSettings } from './config/settings';
 import { DISCARDING_LOG_SINK, startLog } from './debug';

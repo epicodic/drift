@@ -11,7 +11,7 @@ layout state you can also just re-cut from a slightly different offset.
 
 - Fresh Plasma session. Nothing else on screen — close notifications, hide the panel's notification popups, no
   wallpaper clutter behind the strip.
-- **Five apps**, opened in this order and never closed until Scene L: **Konsole** (terminal), **Dolphin** (file
+- **Five apps**, opened in this order and never closed until Scene K: **Konsole** (terminal), **Dolphin** (file
   manager), **Kate** (editor), **Falkon or Firefox** (browser), **Gwenview** (image viewer). Distinct colors and
   icons make it easy to tell columns apart across cuts, and each one's chrome (title bar, icon) reads clearly at
   GIF resolution.
@@ -127,7 +127,7 @@ or include it deliberately if you want the GIF to show the hide behavior too —
 **IN:** just before the first `Meta+Right`. **OUT:** just after the second flash finishes fading.
 **Target length:** 4-6s — this one should be short and tight, it's a single visual effect, not a workflow.
 
-### Scene L — `undock-redock.gif`
+### Scene K — `undock-redock.gif`
 
 **Setup:** continue from prior state. Focus Gwenview.
 **Action:** `Meta+Space` (Gwenview undocks, pops out floating-above, the strip closes the gap), drag the now-
@@ -136,7 +136,7 @@ obvious, then `Meta+Space` again (redocks next to whatever is currently focused)
 **IN:** the first `Meta+Space`. **OUT:** the strip settling after the redock.
 **Target length:** 8-10s. This is also a natural closing shot for the main take.
 
-### Scene M — `settings-dialog.gif` (separate recording)
+### Scene L — `settings-dialog.gif` (separate recording)
 
 Record this on its own — it's a System Settings window, not the tiled desktop, so it doesn't chain from the
 scenes above.
@@ -151,7 +151,7 @@ Flash checkbox off/on to show its fields gray out, switch to Shortcuts to show t
 **IN:** the dialog finishing its open-animation. **OUT:** just before it closes.
 **Target length:** 10-15s.
 
-### Scene N — `multi-monitor.gif` (optional, needs two outputs)
+### Scene M — `multi-monitor.gif` (optional, needs two outputs)
 
 Only attempt this if you have two physical monitors, or can add a virtual/dummy one (System Settings → Display
 & Monitor → "Add virtual output", or `kscreen-doctor` if your Plasma version supports it from the CLI). It's the
@@ -170,7 +170,7 @@ with the placeholder left unfilled a while longer; it's the lowest-priority clip
 
 The README's hero clip isn't its own scene — it's a ~10-15s highlight reel cut from 1-2 second fragments of the
 scenes above, in this order: a couple of seconds of Scene A's column-cycling, the swap moment from Scene C, the
-absorb moment from Scene F, a couple of presses from Scene I's minimap, and the undock pop from Scene L. Concatenate
+absorb moment from Scene F, a couple of presses from Scene I's minimap, and the undock pop from Scene K. Concatenate
 the trimmed fragments with `ffmpeg`'s `concat` demuxer once the individual scene cuts already exist — don't
 re-derive it from the raw take, it's much easier to cut a highlight reel out of clips you've already trimmed and
 verified than to re-find five separate cue points in the untrimmed recording.
@@ -209,7 +209,7 @@ Use `scale=800:-1` instead of `720` only for `hero-demo.gif`, matching the width
 | H | `strip-navigation.gif` | 720 |
 | I | `minimap.gif` | 720 |
 | J | `focus-flash.gif` | 720 |
-| L | `undock-redock.gif` | 720 |
-| M | `settings-dialog.gif` | 720 |
-| N | `multi-monitor.gif` | 720 |
+| K | `undock-redock.gif` | 720 |
+| L | `settings-dialog.gif` | 720 |
+| M | `multi-monitor.gif` | 720 |
 | (post) | `hero-demo.gif` | 800 |
