@@ -94,7 +94,7 @@ function makeManager(activity = 'a', desktop = 'd1') {
 }
 
 describe('StripManager', () => {
-    it('hands its onSnapshot recorder to each strip stack as the factory\'s 8th argument', () => {
+    it("hands its onSnapshot recorder to each strip stack as the factory's 8th argument", () => {
         const received: unknown[] = [];
         const factory: StripStackFactory = (...args) => {
             received.push(args[7]);
