@@ -1,6 +1,7 @@
 // Root orchestrator constructed by main.ts's init(). Owns the StripManager and
-// WindowManager, wires the workspace signals and global shortcuts, and starts the
-// script. Contains coordination only — no layout, camera, or geometry math.
+// WindowManager, wires the workspace signals and global shortcuts, starts the script,
+// and tears it down again in stop(). Contains coordination only — no layout, camera,
+// or geometry math.
 
 import type { Settings } from '../config/settings';
 import { rectsEqualRounded, type Rect } from '../core/coordinates';
@@ -10,7 +11,7 @@ import { createWindowMarks } from '../kwin/mark-store';
 import { createFocusFlashOverlay, type FocusFlashOverlay } from '../kwin/focus-flash-overlay';
 import { createMinimapOverlay, type MinimapOverlay } from '../kwin/minimap-overlay';
 import { createPullIndicatorOverlay, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
-import { createQmlTimer } from '../kwin/qml-timer';
+import { createQmlTimer, type QmlTimerHandle } from '../kwin/qml-timer';
 import { createStripOsd, type StripOsd } from '../kwin/strip-osd';
 import { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { ANIMATION_TICK_MS } from '../viewport/shared-ticker';
@@ -46,7 +47,11 @@ export class Controller {
     private readonly focusFlashOverlay: FocusFlashOverlay;
     private readonly stripOsd: StripOsd;
     private readonly pullIndicatorOverlay: PullIndicatorOverlay;
-    private readonly areaRecheckTimer: { start(intervalMs: number, onTick: () => void): void; stop(): void };
+    private readonly animationTimer: QmlTimerHandle;
+    private readonly areaRecheckTimer: QmlTimerHandle;
+    private stopWorkspaceSignals: () => number = () => 0;
+    private stopShortcuts: () => number = () => 0;
+    private stopped = false;
     private area: Rect;
     private readonly marks: WindowMarks;
 
@@ -87,10 +92,11 @@ export class Controller {
         );
         this.transientLinks = new TransientLinks();
         this.marks = createWindowMarks(root);
+        this.animationTimer = createQmlTimer(root);
         this.stripManager = new StripManager(
             this.area,
             settings,
-            createQmlTimer(root),
+            this.animationTimer,
             this.workspaceAdapter,
             undefined,
             this.transientLinks,
@@ -123,7 +129,7 @@ export class Controller {
         } catch (error) {
             debug(`adoption: failed (${String(error)})`);
         }
-        initWorkspaceSignals(
+        this.stopWorkspaceSignals = initWorkspaceSignals(
             this.windowManager,
             this.stripManager,
             this.transientLinks,
@@ -131,7 +137,7 @@ export class Controller {
             this.workspaceAdapter,
             (win) => this.focusFlashOverlay.show(win),
         );
-        registerShortcuts(this.root, this.settings, {
+        this.stopShortcuts = registerShortcuts(this.root, this.settings, {
             focusLeft: () => this.focusAndShowMinimap((stack) => stack.focusLeft()),
             focusRight: () => this.focusAndShowMinimap((stack) => stack.focusRight()),
             cycleAlignLeft: () => this.stripManager.activeStripStack().cycleAlignLeft(),
@@ -166,6 +172,51 @@ export class Controller {
         void this.scriptUiDirUrl; // only used by the disabled conflict check above
         logStateSnapshot('start', this.stripManager, this.workspaceAdapter);
         console.log('Drift: initialized');
+    }
+
+    /** Tears Drift down when KWin unloads or disables the script: inputs first (workspace signals,
+     * logging-only window signals, shortcuts), then every window subscription, the timers and the
+     * overlays. Moves no window and touches no mark, so the next start adopts the windows as they are.
+     * Each step runs on its own, so one failure does not keep the others connected. Later calls do nothing. */
+    stop(): void {
+        if (this.stopped) {
+            return;
+        }
+        this.stopped = true;
+        let signals = 0;
+        let shortcuts = 0;
+        let windows = 0;
+        let overlays = 0;
+        this.teardownStep('workspace signals', () => {
+            signals = this.stopWorkspaceSignals();
+        });
+        this.teardownStep('log watches', () => this.workspaceAdapter.dispose());
+        this.teardownStep('shortcuts', () => {
+            shortcuts = this.stopShortcuts();
+        });
+        this.teardownStep('windows', () => {
+            windows = this.windowManager.dispose();
+        });
+        this.teardownStep('strips', () => this.stripManager.dispose());
+        this.teardownStep('area timer', () => this.areaRecheckTimer.destroy());
+        this.teardownStep('animation timer', () => this.animationTimer.destroy());
+        const allOverlays = [this.minimapOverlay, this.focusFlashOverlay, this.stripOsd, this.pullIndicatorOverlay];
+        for (const overlay of allOverlays) {
+            this.teardownStep('overlay', () => {
+                overlay.destroy();
+                overlays += 1;
+            });
+        }
+        debug(`teardown: stopped signals=${signals} windows=${windows} shortcuts=${shortcuts} overlays=${overlays}`);
+        console.log('Drift: stopped');
+    }
+
+    private teardownStep(name: string, run: () => void): void {
+        try {
+            run();
+        } catch (error) {
+            debug(`teardown: ${name} failed (${String(error)})`);
+        }
     }
 
     private focusAndShowMinimap(move: (stack: StripStack) => void): void {

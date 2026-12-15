@@ -96,7 +96,7 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 | [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), `WindowManager` (routes/reassigns windows to stacks), and `adopt-windows` (adopts the windows already open when Drift starts). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
 | [`drift/src/utils/`](../drift/src/utils) | Small cross-cutting helpers: `SignalManager`, which tracks adapter disconnect thunks and tears them all down in one call. |
 | [`drift/src/debug/`](../drift/src/debug) | Tiling-state model for the REQ-7 snapshots in the diagnostic log (`buildRowSnapshot`; formatted by `formatSnapshot`), and `log-format.ts`, the pure entry formatter shared by the boundary log and runtime code (window identity `win=<id> class=<resourceClass> title="<caption>"`, rects, `key=value` fields). `drift/src/debug.ts` is the single diagnostic log channel; entries go to an injected sink. With logging on, `kwin/log-sink.ts` and `kwin/log-store-sink.ts` store them in a LocalStorage database (WAL, one transaction per entry, newest 10 MB kept), and `drift/bin/export-log.py` prints them. |
-| [`drift/src/main.ts`](../drift/src/main.ts) | Entry point (`init`) called by the QML host. Reads settings, calls `startLog`, then constructs and starts the `Controller`; contains no other logic. |
+| [`drift/src/main.ts`](../drift/src/main.ts) | Entry points called by the QML host. `init` reads settings, calls `startLog`, then constructs and starts the `Controller`; `shutdown` stops it when KWin unloads or disables the script. Contains no other logic. |
 
 Design principle: `core/` and `viewport/` never import from `kwin/`.
 All KWin API access is isolated to `kwin/`, so the layout and animation logic can be unit-tested without a running compositor.
@@ -148,3 +148,12 @@ sequenceDiagram
 Each tick, `Strip`'s `render()` recomputes every tiled window's real geometry from its column's virtual rect and the current viewport offset (`GeometrySync.apply`, which calls `toRealRect`), and writes it via `WindowAdapter.setFrameGeometry`.
 The same `render()`/`revealFocused()` pair runs after a window is added, removed, or resized, and after drag-reorder — so all layout changes funnel through one path from virtual coordinates to real screen geometry.
 `GeometrySync` also records what it last wrote per window (`isEcho`), so `window-events.ts` can distinguish a `frameGeometryChanged` signal caused by Drift's own write from one caused by the user interactively resizing a window.
+
+## Script Stop
+
+When KWin unloads or disables the script, it destroys the QML root, whose `Component.onDestruction` calls `shutdown`.
+`Controller.stop` disconnects the workspace signals, the logging-only window signals and the shortcuts first, so no handler runs against a half-stopped instance.
+It then disconnects every per-window subscription, stops and destroys the QML timers, and destroys the overlays.
+It moves no window and changes no window mark, so the next start adopts the windows as they are.
+Connections made from JavaScript to objects that outlive the script, such as `Workspace` and windows, survive the script unless they are disconnected, which is why every adapter subscription returns a disconnect function.
+Shortcut names stay registered with the global shortcut service; a later instance registers the same names and only it reacts.

@@ -33,10 +33,8 @@ Proposal: wrap in try/catch with a `[non-serializable]` fallback string.
 
 ## Resource lifecycle
 
-The `on*Changed` methods on `WorkspaceAdapter` in [drift/src/kwin/workspace-adapter.ts](../drift/src/kwin/workspace-adapter.ts) return `void`, so the signal connections cannot be disconnected.
-`WindowAdapter` already returns disconnect functions for the same kind of signal, and `initWorkspaceSignals` has no teardown path.
-This is harmless while the `Controller` lives for the whole KWin session.
-Proposal: return disconnect functions from the `WorkspaceAdapter` methods only when `Controller` gains a teardown path that calls them.
+The `on*` methods on `WorkspaceAdapter` in [drift/src/kwin/workspace-adapter.ts](../drift/src/kwin/workspace-adapter.ts) return disconnect functions, like those on `WindowAdapter`.
+`Controller.stop` uses them, together with the dispose methods of the runtime classes, when KWin unloads or disables the script (see [Script Stop](architecture.md#script-stop)).
 
 [drift/src/kwin/debug-console.ts](../drift/src/kwin/debug-console.ts) and [drift/src/kwin/minimap-overlay.ts](../drift/src/kwin/minimap-overlay.ts) both create QML objects via `Qt.createQmlObject` but expose no `destroy()` method on their returned interfaces.
 The QML objects are parented and will clean up with their parent, but callers have no explicit teardown path.
