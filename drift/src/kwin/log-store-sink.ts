@@ -85,7 +85,8 @@ export function utf8ByteLength(text: string): number {
 /**
  * Opens the store and returns a sink that commits each entry before `write` returns. Never throws: an open or
  * schema failure gives `DISCARDING_LOG_SINK`; failed write settings leave the database's defaults in place, and
- * if neither WAL nor the short busy timeout took effect, logging is off for the session (`DISCARDING_LOG_SINK`).
+ * if neither WAL nor the short busy timeout took effect, or the connection cannot commit after setup, logging is off
+ * for the session (`DISCARDING_LOG_SINK`).
  */
 export function createStoreSink(open: () => SqlDatabase, options: StoreSinkOptions = {}): LogSink {
     const limit = options.limitBytes === undefined ? LOG_SIZE_LIMIT_BYTES : options.limitBytes;
@@ -118,6 +119,10 @@ export function createStoreSink(open: () => SqlDatabase, options: StoreSinkOptio
     }
     // With neither WAL nor the short busy timeout, a write could wait up to Qt's default 5 s on a lock (DEC-10).
     if (!readBack.walApplied && !readBack.setup.busyTimeoutApplied) {
+        return DISCARDING_LOG_SINK;
+    }
+    // Qt ignores a failed commit at the end of a transaction, so a broken connection would lose every entry silently.
+    if (!commitsCleanly(db)) {
         return DISCARDING_LOG_SINK;
     }
     const store = new LogStore(db, limit, readTotalOrZero(db));
@@ -212,12 +217,34 @@ function applySetting(db: SqlDatabase, pragma: string): void {
     try {
         db.transaction((tx) => {
             tx.executeSql(SQL_COMMIT);
-            tx.executeSql(pragma);
+            finishStatement(tx.executeSql(pragma));
             tx.executeSql(SQL_BEGIN);
         });
     } catch (error) {
         // Fallback: keep the database's own settings, silently (DEC-7, REQ-12).
         void error;
+    }
+}
+
+/**
+ * Reads the result to its end, which ends the statement in Qt. An unread `PRAGMA journal_mode=WAL` stays in progress
+ * with its write open: every later commit then fails, and Qt's own commit at the end of a transaction fails silently.
+ */
+function finishStatement(sqlResult: SqlResult): void {
+    void sqlResult.rows.length;
+}
+
+/** Whether an explicit `COMMIT` succeeds; unlike Qt's own commit, it throws while a statement is still in progress. */
+function commitsCleanly(db: SqlDatabase): boolean {
+    try {
+        db.transaction((tx) => {
+            tx.executeSql(SQL_COMMIT);
+            tx.executeSql(SQL_BEGIN);
+        });
+        return true;
+    } catch (error) {
+        void error;
+        return false;
     }
 }
 

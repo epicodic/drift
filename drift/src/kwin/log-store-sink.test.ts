@@ -34,9 +34,24 @@ function result(rows: SqlRow[]): SqlResult {
     return { rows: { length: rows.length, item: (index: number): SqlRow => rows[index] as SqlRow } };
 }
 
+/** A result whose statement stays in progress until `rows.length` is read, which makes Qt fetch every row. */
+function unfinishedResult(rows: SqlRow[], finish: () => void): SqlResult {
+    return {
+        rows: {
+            get length(): number {
+                finish();
+                return rows.length;
+            },
+            item: (index: number): SqlRow => rows[index] as SqlRow,
+        },
+    };
+}
+
 /**
  * In-memory stand-in for Qt's LocalStorage database: rows with AUTOINCREMENT `seq`, the pragmas the sink sets,
  * Qt's transaction semantics (roll back and rethrow on a throw) and per-statement failure injection.
+ * Like SQLite, `PRAGMA journal_mode=WAL` stays in progress until its result is read; meanwhile an explicit
+ * `COMMIT` throws and Qt's own commit at the end of a transaction fails silently, rolling the transaction back.
  */
 class FakeDatabase implements SqlDatabase {
     rows: FakeRow[] = [];
@@ -50,6 +65,10 @@ class FakeDatabase implements SqlDatabase {
     /** One-shot override for the next `SUM(bytes)` read, to simulate a wrong running total. */
     totalOverride: number | undefined = undefined;
     transactions = 0;
+    /** A write statement whose result was not read yet; blocks every commit. */
+    statementInProgress = false;
+    /** After this statement runs, a statement stays in progress for good (an unknown cause in Qt or SQLite). */
+    leavesStatementInProgress: string | undefined = undefined;
     readonly statements: string[] = [];
     readonly failing = new Set<string>();
 
@@ -59,11 +78,18 @@ class FakeDatabase implements SqlDatabase {
         try {
             callback({ executeSql: (sql: string, args?: readonly unknown[]) => this.execute(sql, args ?? []) });
         } catch (error) {
-            this.rows = saved.rows;
-            this.lastSeq = saved.lastSeq;
-            this.tableExists = saved.tableExists;
+            this.restore(saved);
             throw error;
         }
+        if (this.statementInProgress) {
+            this.restore(saved);
+        }
+    }
+
+    private restore(saved: { rows: FakeRow[]; lastSeq: number; tableExists: boolean }): void {
+        this.rows = saved.rows;
+        this.lastSeq = saved.lastSeq;
+        this.tableExists = saved.tableExists;
     }
 
     /** Rows left by earlier sessions. */
@@ -88,8 +114,15 @@ class FakeDatabase implements SqlDatabase {
         if (this.failing.has(sql)) {
             throw new Error(`fake failure: ${sql}`);
         }
+        if (sql === this.leavesStatementInProgress) {
+            this.statementInProgress = true;
+        }
         switch (sql) {
             case SQL_COMMIT:
+                if (this.statementInProgress) {
+                    throw new Error('cannot commit transaction - SQL statements in progress');
+                }
+                return result([]);
             case SQL_BEGIN:
                 return result([]);
             case SQL_CREATE_TABLE:
@@ -104,7 +137,10 @@ class FakeDatabase implements SqlDatabase {
                 if (!this.ignoresSettings) {
                     this.journalMode = 'wal';
                 }
-                return result([{ journal_mode: this.journalMode }]);
+                this.statementInProgress = true;
+                return unfinishedResult([{ journal_mode: this.journalMode }], () => {
+                    this.statementInProgress = sql === this.leavesStatementInProgress;
+                });
             case PRAGMA_SET_SYNC_NORMAL:
                 if (!this.ignoresSettings) {
                     this.synchronous = 1;
@@ -195,7 +231,7 @@ describe('utf8ByteLength', () => {
 });
 
 describe('createStoreSink setup', () => {
-    it('bounds lock waits first, creates the table, applies WAL and NORMAL, then reads them back', () => {
+    it('bounds lock waits first, creates the table, applies WAL and NORMAL, reads them back, then checks commits', () => {
         const fake = new FakeDatabase();
         const { setup } = start(fake);
         expect(fake.statements).toEqual([
@@ -212,9 +248,25 @@ describe('createStoreSink setup', () => {
             PRAGMA_GET_JOURNAL_MODE,
             PRAGMA_GET_SYNCHRONOUS,
             PRAGMA_GET_BUSY_TIMEOUT,
+            SQL_COMMIT,
+            SQL_BEGIN,
             SQL_TOTAL_BYTES,
         ]);
         expect(setup).toEqual({ settingsApplied: true, busyTimeoutApplied: true });
+    });
+
+    it('finishes each setting statement, so entries commit', () => {
+        const fake = new FakeDatabase();
+        const { sink } = start(fake);
+        sink.write(entry(1));
+        expect(fake.statementInProgress).toBe(false);
+        expect(fake.rows).toHaveLength(1);
+    });
+
+    it('switches off when a setup statement stays in progress, since no entry would commit', () => {
+        const fake = new FakeDatabase();
+        fake.leavesStatementInProgress = PRAGMA_SET_SYNC_NORMAL;
+        expect(start(fake).sink).toBe(DISCARDING_LOG_SINK);
     });
 
     it('uses a short busy timeout and a never-reused seq', () => {
