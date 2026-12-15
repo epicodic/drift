@@ -2750,6 +2750,18 @@ describe('Strip adoption', () => {
         expect(strip.locationOf('w2')?.columnId).toBe(strip.locationOf('w1')?.columnId);
     });
 
+    it('writes nothing for a Drift-built stack with row gaps whose frames KWin rounded', () => {
+        // Drift splits the 980 px tile budget evenly: y 0, 336.667, 673.333 and height 326.667 each.
+        const w1 = placed('w1', { x: 0, y: 0, width: 500, height: 327 });
+        const w2 = placed('w2', { x: 0, y: 337, width: 500, height: 327 });
+        const w3 = placed('w3', { x: 0, y: 673, width: 500, height: 327 });
+        const strip = adoptStrip({ ...ADOPT_SETTINGS, verticalGap: 10 });
+
+        strip.adoptColumns(row([{ wins: [w1, w2, w3], width: 500 }]));
+
+        expect(strip.renderAdopted(0)).toEqual({ written: 0, inPlace: 3 });
+    });
+
     it('places a row at its resting vertical offset', () => {
         const w1 = placed('w1', { x: 0, y: 1000, width: 400, height: 1000 });
         const strip = adoptStrip();

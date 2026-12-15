@@ -531,16 +531,18 @@ describe('Column.setTileHeights', () => {
         expect(heights(column)).toEqual([300, 400, 280]);
     });
 
-    it('scales heights proportionally to integers, remainder on the last tile', () => {
+    it('scales heights proportionally without rounding them', () => {
         const column = stackOf(3);
+        column.setTileHeights([100, 100, 200]);
+        expect(heights(column)).toEqual([250, 250, 500]);
         column.setTileHeights([100, 100, 100]);
-        expect(heights(column)).toEqual([333, 333, 334]);
+        heights(column).forEach((h) => expect(h).toBeCloseTo(1000 / 3));
     });
 
     it('always sums to the tile budget', () => {
         const column = stackOf(3, 1000, 10);
         column.setTileHeights([123.4, 456.7, 89]);
-        expect(heights(column).reduce((sum, h) => sum + h, 0)).toBe(980);
+        expect(heights(column).reduce((sum, h) => sum + h, 0)).toBeCloseTo(980);
     });
 
     it('falls back to an even split on a length mismatch', () => {
