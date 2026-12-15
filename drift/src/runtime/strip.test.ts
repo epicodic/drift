@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import { MIN_COLUMN_WIDTH } from '../core/column';
 import type { Rect } from '../core/coordinates';
+import type { ColumnAlign } from '../core/window-rules';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { ScreenInfo, WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
+import type { AdoptionBuildRow } from './adoption-build';
 import { Strip } from './strip';
 
 const AREA: Rect = { x: 0, y: 0, width: 1280, height: 1000 };
@@ -2665,5 +2667,222 @@ describe('Strip.alignFocusedColumn', () => {
         strip.alignFocusedColumn('right');
 
         expect(win.setFrameGeometry).not.toHaveBeenCalled();
+    });
+});
+
+describe('Strip adoption', () => {
+    const SCREEN: ScreenInfo[] = [{ name: 's', geometry: { x: 0, y: 0, width: 1280, height: 1000 } }];
+    const ADOPT_SETTINGS = { ...INSTANT_SETTINGS, horizontalGap: 10 };
+
+    function placed(id: string, frame: Rect, options: { minimized?: boolean } = {}): FakeWindow {
+        const win = fakeWindow(id, { width: frame.width, minimized: options.minimized ?? false });
+        win.setFrameGeometryValue(frame);
+        return win;
+    }
+
+    function row(
+        columns: { wins: FakeWindow[]; width: number; heights?: number[]; align?: ColumnAlign }[],
+        focusWindowId: string | null = null,
+    ): AdoptionBuildRow {
+        return {
+            index: 0,
+            focusWindowId,
+            columns: columns.map((column) => ({
+                width: column.width,
+                align: column.align ?? null,
+                tiles: column.wins.map((win, index) => ({
+                    win: win.adapter,
+                    height: column.heights?.[index] ?? win.adapter.frameGeometry().height,
+                })),
+            })),
+        };
+    }
+
+    function adoptStrip(settings = ADOPT_SETTINGS, timer = fakeTimer()): Strip {
+        return new Strip(AREA, settings, timer, fakeWorkspaceAdapter(SCREEN));
+    }
+
+    it('writes nothing for windows of a Drift-built row that are already in place', () => {
+        const w1 = placed('w1', { x: 100, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 510, y: 0, width: 300, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row([
+                { wins: [w1], width: 400 },
+                { wins: [w2], width: 300 },
+            ]),
+        );
+        const count = strip.renderAdopted(0);
+
+        expect(count).toEqual({ written: 0, inPlace: 2 });
+        expect(w1.setFrameGeometry).not.toHaveBeenCalled();
+        expect(w2.setFrameGeometry).not.toHaveBeenCalled();
+    });
+
+    it('writes a moved window exactly once', () => {
+        const w1 = placed('w1', { x: 100, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 600, y: 0, width: 300, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row([
+                { wins: [w1], width: 400 },
+                { wins: [w2], width: 300 },
+            ]),
+        );
+        const count = strip.renderAdopted(0);
+
+        expect(count).toEqual({ written: 1, inPlace: 1 });
+        expect(w2.setFrameGeometry).toHaveBeenCalledTimes(1);
+        expect(w2.setFrameGeometry).toHaveBeenCalledWith({ x: 510, y: 0, width: 300, height: 1000 });
+    });
+
+    it('builds a stack with the given tile order and heights', () => {
+        const w1 = placed('w1', { x: 0, y: 0, width: 500, height: 300 });
+        const w2 = placed('w2', { x: 0, y: 300, width: 500, height: 400 });
+        const w3 = placed('w3', { x: 0, y: 700, width: 500, height: 300 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(row([{ wins: [w1, w2, w3], width: 500 }]));
+
+        expect(strip.renderAdopted(0)).toEqual({ written: 0, inPlace: 3 });
+        expect(strip.locationOf('w2')?.columnId).toBe(strip.locationOf('w1')?.columnId);
+    });
+
+    it('places a row at its resting vertical offset', () => {
+        const w1 = placed('w1', { x: 0, y: 1000, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(row([{ wins: [w1], width: 400 }]));
+
+        expect(strip.renderAdopted(-1000)).toEqual({ written: 0, inPlace: 1 });
+    });
+
+    it('adopts a minimized window into a hidden column and focuses a visible one', () => {
+        const w1 = placed('w1', { x: 0, y: 0, width: 400, height: 1000 }, { minimized: true });
+        const w2 = placed('w2', { x: 0, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row([
+                { wins: [w1], width: 400 },
+                { wins: [w2], width: 400 },
+            ]),
+        );
+        strip.renderAdopted(0);
+
+        expect(w1.setFrameGeometry.mock.calls.length).toBeLessThanOrEqual(1);
+        expect(w2.setFrameGeometry).not.toHaveBeenCalled();
+        strip.activateFocused(); // test probe: activates whichever tile has focus
+        expect(w2.activate).toHaveBeenCalled();
+        expect(w1.activate).not.toHaveBeenCalled();
+    });
+
+    it('focuses the active window when it is in the row', () => {
+        const w1 = placed('w1', { x: 0, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 410, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row(
+                [
+                    { wins: [w1], width: 400 },
+                    { wins: [w2], width: 400 },
+                ],
+                'w2',
+            ),
+        );
+        strip.renderAdopted(0);
+
+        expect(w1.setFrameGeometry).not.toHaveBeenCalled();
+        expect(w2.setFrameGeometry).not.toHaveBeenCalled();
+        strip.activateFocused();
+        expect(w2.activate).toHaveBeenCalled();
+    });
+
+    it('reveals an active window that was partly off screen, with one write per window', () => {
+        const w1 = placed('w1', { x: 480, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 890, y: 0, width: 400, height: 1000 });
+        const w3 = placed('w3', { x: 1300, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row(
+                [
+                    { wins: [w1], width: 400 },
+                    { wins: [w2], width: 400 },
+                    { wins: [w3], width: 400 },
+                ],
+                'w3',
+            ),
+        );
+        strip.renderAdopted(0);
+
+        expect(w3.setFrameGeometry).toHaveBeenCalledTimes(1);
+        const rect = w3.setFrameGeometry.mock.calls[0][0] as Rect;
+        expect(rect.x).toBeGreaterThanOrEqual(0);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(1280);
+        for (const win of [w1, w2]) {
+            expect(win.setFrameGeometry.mock.calls.length).toBeLessThanOrEqual(1);
+        }
+    });
+
+    it('applies the rule alignment of the focused column instantly', () => {
+        const w1 = placed('w1', { x: 0, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 410, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row([
+                { wins: [w1], width: 400, align: 'center' },
+                { wins: [w2], width: 400 },
+            ]),
+        );
+        strip.renderAdopted(0);
+
+        expect(w1.setFrameGeometry).toHaveBeenCalledTimes(1);
+        const rect = w1.setFrameGeometry.mock.calls[0][0] as Rect;
+        expect(Math.abs(rect.x + rect.width / 2 - 640)).toBeLessThanOrEqual(1);
+    });
+
+    it('ignores the alignment of a column that does not end focused', () => {
+        const w1 = placed('w1', { x: 0, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 410, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip();
+
+        strip.adoptColumns(
+            row([
+                { wins: [w1], width: 400 },
+                { wins: [w2], width: 400, align: 'right' },
+            ]),
+        );
+
+        expect(strip.renderAdopted(0)).toEqual({ written: 0, inPlace: 2 });
+    });
+
+    it('never animates or activates, even with animations on', () => {
+        const timer = fakeTimer();
+        const w1 = placed('w1', { x: 100, y: 0, width: 400, height: 1000 });
+        const w2 = placed('w2', { x: 600, y: 0, width: 400, height: 1000 });
+        const strip = adoptStrip({ ...SETTINGS, horizontalGap: 10, animationDurationMs: 300 }, timer);
+
+        strip.adoptColumns(
+            row(
+                [
+                    { wins: [w1], width: 400, align: 'right' },
+                    { wins: [w2], width: 400 },
+                ],
+                'w2',
+            ),
+        );
+        strip.renderAdopted(0);
+        const writes = w1.setFrameGeometry.mock.calls.length + w2.setFrameGeometry.mock.calls.length;
+        timer.fire();
+        timer.fire();
+
+        expect(w1.setFrameGeometry.mock.calls.length + w2.setFrameGeometry.mock.calls.length).toBe(writes);
+        expect(w1.activate).not.toHaveBeenCalled();
+        expect(w2.activate).not.toHaveBeenCalled();
     });
 });
