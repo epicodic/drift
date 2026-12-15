@@ -8,18 +8,24 @@ import { initWorkspaceSignals } from './workspace-signals';
 
 function fakeWorkspaceAdapter() {
     const handlers: Record<string, (win?: WindowAdapter | null) => void> = {};
+    const disconnects: Record<string, ReturnType<typeof vi.fn>> = {};
+    const on = (name: string) => (handler: (win?: WindowAdapter | null) => void) => {
+        handlers[name] = handler;
+        disconnects[name] = vi.fn();
+        return disconnects[name];
+    };
     const adapter = {
-        onWindowAdded: (h: () => void) => (handlers.windowAdded = h),
-        onWindowRemoved: (h: () => void) => (handlers.windowRemoved = h),
-        onWindowActivated: (h: (win?: WindowAdapter | null) => void) => (handlers.windowActivated = h),
-        onCurrentActivityChanged: (h: () => void) => (handlers.currentActivity = h),
-        onCurrentDesktopChanged: (h: () => void) => (handlers.currentDesktop = h),
-        onActivitiesChanged: (h: () => void) => (handlers.activities = h),
-        onDesktopsChanged: (h: () => void) => (handlers.desktops = h),
+        onWindowAdded: on('windowAdded'),
+        onWindowRemoved: on('windowRemoved'),
+        onWindowActivated: on('windowActivated'),
+        onCurrentActivityChanged: on('currentActivity'),
+        onCurrentDesktopChanged: on('currentDesktop'),
+        onActivitiesChanged: on('activities'),
+        onDesktopsChanged: on('desktops'),
         activities: () => ['a'],
         desktops: () => ['d1'],
     } as unknown as WorkspaceAdapter;
-    return { adapter, handlers };
+    return { adapter, handlers, disconnects };
 }
 
 function fakeTransientLinks() {
@@ -199,5 +205,19 @@ describe('initWorkspaceSignals', () => {
         handlers.windowRemoved(win);
 
         expect(unlink).not.toHaveBeenCalled();
+    });
+
+    it('returns a stop function that disconnects all seven workspace signals once', () => {
+        const stripManager = { renderActive: vi.fn(), prune: vi.fn() } as unknown as StripManager;
+        const windowManager = { addWindow: vi.fn() } as unknown as WindowManager;
+        const { adapter, disconnects } = fakeWorkspaceAdapter();
+
+        const stop = initWorkspaceSignals(windowManager, stripManager, fakeTransientLinks(), true, adapter);
+
+        expect(stop()).toBe(7);
+        expect(Object.keys(disconnects)).toHaveLength(7);
+        Object.values(disconnects).forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
+        expect(stop()).toBe(0);
+        Object.values(disconnects).forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
     });
 });
