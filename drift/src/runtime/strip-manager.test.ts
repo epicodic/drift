@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { Rect } from '../core/coordinates';
+import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
@@ -30,6 +31,7 @@ interface FakeStripStack {
     setFocusedColumnWidth: ReturnType<typeof vi.fn>;
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
+    snapshotStack: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -40,6 +42,12 @@ function fakeStripStack(): FakeStripStack {
     const setFocusedColumnWidth = vi.fn();
     const alignFocusedColumn = vi.fn();
     const updateArea = vi.fn();
+    const snapshotStack = vi.fn((activity: string, desktop: string) => ({
+        activity,
+        desktop,
+        activeRow: 0,
+        rows: [],
+    }));
     const stack = {
         addWindow,
         removeWindow,
@@ -48,6 +56,7 @@ function fakeStripStack(): FakeStripStack {
         setFocusedColumnWidth,
         alignFocusedColumn,
         updateArea,
+        snapshotStack,
     } as unknown as StripStack;
     return {
         stack,
@@ -58,6 +67,7 @@ function fakeStripStack(): FakeStripStack {
         setFocusedColumnWidth,
         alignFocusedColumn,
         updateArea,
+        snapshotStack,
     };
 }
 
@@ -84,6 +94,44 @@ function makeManager(activity = 'a', desktop = 'd1') {
 }
 
 describe('StripManager', () => {
+    it("hands its onSnapshot recorder to each strip stack as the factory's 8th argument", () => {
+        const received: unknown[] = [];
+        const factory: StripStackFactory = (...args) => {
+            received.push(args[7]);
+            return fakeStripStack().stack;
+        };
+        const triggers: SnapshotTrigger[] = [];
+        const manager = new StripManager(
+            AREA,
+            SETTINGS,
+            fakeTimer(),
+            fakeWorkspaceAdapter('a', 'd1'),
+            factory,
+            undefined,
+            undefined,
+            undefined,
+            (trigger) => triggers.push(trigger),
+        );
+
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        (received[0] as (trigger: SnapshotTrigger) => void)('drag-start');
+
+        expect(triggers).toEqual(['drag-start']);
+    });
+
+    it('snapshotStacks returns one stack per key, split into activity and desktop and sorted by key', () => {
+        const { manager } = makeManager();
+        manager.addTo('b', 'd1', fakeWin('w1'));
+        manager.addTo('a', 'd2', fakeWin('w2'));
+
+        const snapshots = manager.snapshotStacks();
+
+        expect(snapshots.map((s) => [s.activity, s.desktop])).toEqual([
+            ['a', 'd2'],
+            ['b', 'd1'],
+        ]);
+    });
+
     it('routes windows for different (activity, desktop) to separate strip stacks', () => {
         const { manager, created } = makeManager();
         const w1 = fakeWin('w1');

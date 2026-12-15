@@ -34,6 +34,23 @@ export class WorkspaceAdapter {
         return shrinkRect(this.combinedGeometry(), combineInsets(insets));
     }
 
+    /**
+     * All KWin-managed windows, read via `Workspace.stackingOrder` (read only; used for REQ-7 snapshots).
+     * `windowList()` is not available to declarative scripts. Empty if unavailable.
+     */
+    windowList(): WindowAdapter[] {
+        try {
+            const windows: Iterable<Window> | undefined = Workspace.stackingOrder;
+            if (windows === undefined || typeof windows[Symbol.iterator] !== 'function') {
+                return [];
+            }
+            return Array.from(windows, (window) => new WindowAdapter(window));
+        } catch (error) {
+            void error; // a snapshot must never break because KWin lacks or fails this read
+            return [];
+        }
+    }
+
     currentActivity(): string {
         return Workspace.currentActivity;
     }

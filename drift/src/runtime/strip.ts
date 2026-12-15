@@ -10,6 +10,7 @@ import { Grid } from '../core/grid';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
 import { debug } from '../debug';
+import { buildRowSnapshot, type RowSnapshot } from '../debug/snapshot';
 import { registerDragReorder, type DragReorderDeps } from '../input/drag';
 import { GeometrySync, toVirtualX } from '../kwin/geometry-sync';
 import type { WindowAdapter } from '../kwin/window-adapter';
@@ -348,6 +349,21 @@ export class Strip {
 
     minimapSnapshot(): MinimapSnapshot {
         return buildMinimapSnapshot(this.grid, this.viewport, this.registry, this.animator.targetOffset());
+    }
+
+    /** Read-only REQ-7 snapshot of this row for the diagnostic log. */
+    snapshotRow(index: number, active: boolean): RowSnapshot {
+        return buildRowSnapshot({
+            index,
+            active,
+            grid: this.grid,
+            registry: this.registry,
+            offset: this.viewport.offset(),
+            targetOffset: this.animator.targetOffset(),
+            offsetY: this.verticalOffsetY,
+            isTileMinimized: (columnId, tileId) => this.minimizedTiles.has(this.tileKey(columnId, tileId)),
+            isTileFullScreen: (columnId, tileId) => this.fullScreenTiles.has(this.tileKey(columnId, tileId)),
+        });
     }
 
     addWindow(

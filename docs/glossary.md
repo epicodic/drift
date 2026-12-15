@@ -74,7 +74,7 @@ Concepts used across Drift's source, docs, and build tooling, with a short descr
 - **Minimap** — an overview visualization of all columns, tiles, strips, and the current viewport ([`drift/src/ui/minimap.ts`](../drift/src/ui/minimap.ts), [`drift/src/kwin/minimap-overlay.ts`](../drift/src/kwin/minimap-overlay.ts)).
 - **Focus-flash** — a brief glow that hugs the newly-focused window's edge on every focus change, driven by a sinusoidal opacity envelope (`flashOpacity` in [`drift/src/ui/focus-flash.ts`](../drift/src/ui/focus-flash.ts)) and rendered by a custom SDF fragment shader ([`drift/src/kwin/focus-flash-overlay.ts`](../drift/src/kwin/focus-flash-overlay.ts), [`drift/shaders/focus_glow.frag`](../drift/shaders/focus_glow.frag)).
 - **SDF (signed distance field)** — a shading technique that computes each pixel's distance to a shape's outline rather than sampling/blurring a texture; used by the focus-flash glow so its alpha falls off smoothly from the inside edge without ever blurring (and hue-shifting) actual pixel color.
-- **Snapshot** (`debugRows`/`debugCamera`) — builds the plain data fed into the minimap and diagnostic snapshots from the live `Grid`/`Viewport` ([`drift/src/debug/snapshot.ts`](../drift/src/debug/snapshot.ts)).
+- **Snapshot** (`buildRowSnapshot`/`formatSnapshot`) — the plain-data model of the tiling state, logged as a single-line REQ-7 snapshot at start, row switch and drag start/end ([`drift/src/debug/snapshot.ts`](../drift/src/debug/snapshot.ts)).
 - **Debug sink** — a pluggable output channel for `debug()` log entries ([`drift/src/debug.ts`](../drift/src/debug.ts)).
 
 ## Configuration

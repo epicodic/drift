@@ -103,6 +103,8 @@ interface WorkspaceApi {
     readonly activitiesChanged: Signal<() => void>;
     readonly desktopsChanged: Signal<() => void>;
     clientArea(option: ClientAreaOption, output: Output, desktop: KwinDesktop): QRect;
+    /** All KWin-managed windows in stacking order; read for REQ-7 snapshots. */
+    readonly stackingOrder: readonly Window[];
 }
 
 declare const Workspace: WorkspaceApi;
