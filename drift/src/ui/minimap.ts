@@ -1,6 +1,6 @@
 // Builds a snapshot of one strip's layout + camera for the minimap overlay
 // (docs: 2026-09-01-minimap-design, 2026-09-01-minimap-thumbnails-design). Pure and
-// KWin-free, mirrors debug/snapshot.ts.
+// KWin-free, same pattern as the debug/snapshot.ts builders (`buildRowSnapshot`).
 
 import type { Grid } from '../core/grid';
 import type { ColumnRegistry } from '../runtime/column-registry';

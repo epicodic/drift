@@ -94,7 +94,7 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 | [`drift/src/config/`](../drift/src/config) | Settings defaults and `kwinrc` config loading. |
 | [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), and `WindowManager` (routes/reassigns windows to stacks). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
 | [`drift/src/utils/`](../drift/src/utils) | Small cross-cutting helpers: `SignalManager`, which tracks adapter disconnect thunks and tears them all down in one call. |
-| [`drift/src/debug/`](../drift/src/debug) | Tiling-state structures for diagnostic snapshots (`debugRows`/`debugCamera`). `drift/src/debug.ts` is the single diagnostic log channel; entries go to an injected sink (`kwin/log-sink.ts`). |
+| [`drift/src/debug/`](../drift/src/debug) | Tiling-state model for the REQ-7 snapshots in the diagnostic log (`buildRowSnapshot`; formatted by `formatSnapshot`). `drift/src/debug.ts` is the single diagnostic log channel; entries go to an injected sink (`kwin/log-sink.ts`). |
 | [`drift/src/main.ts`](../drift/src/main.ts) | Entry point (`init`) called by the QML host. Reads settings, calls `startLog`, then constructs and starts the `Controller`; contains no other logic. |
 
 Design principle: `core/` and `viewport/` never import from `kwin/`.
