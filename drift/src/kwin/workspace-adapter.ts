@@ -14,6 +14,9 @@ export interface ScreenInfo {
 }
 
 export class WorkspaceAdapter {
+    /** Logging-only connections of windows reported by `windowAdded`, by window id. */
+    private readonly logWatchByWindow = new Map<string, () => void>();
+
     /** The full combined area across all outputs, bezels ignored (docs §4, §7.2). */
     combinedGeometry(): Rect {
         return toRect(Workspace.virtualScreenGeometry);
@@ -69,32 +72,40 @@ export class WorkspaceAdapter {
         return Workspace.desktops.map((desktop) => desktop.id);
     }
 
-    onCurrentActivityChanged(handler: () => void): void {
-        Workspace.currentActivityChanged.connect(() => {
+    onCurrentActivityChanged(handler: () => void): () => void {
+        const wrapped = (): void => {
             logSignal('currentActivityChanged', undefined, () => ({ activity: this.currentActivity() }));
             handler();
-        });
+        };
+        Workspace.currentActivityChanged.connect(wrapped);
+        return () => Workspace.currentActivityChanged.disconnect(wrapped);
     }
 
-    onCurrentDesktopChanged(handler: () => void): void {
-        Workspace.currentDesktopChanged.connect(() => {
+    onCurrentDesktopChanged(handler: () => void): () => void {
+        const wrapped = (): void => {
             logSignal('currentDesktopChanged', undefined, () => ({ desktop: this.currentDesktop() }));
             handler();
-        });
+        };
+        Workspace.currentDesktopChanged.connect(wrapped);
+        return () => Workspace.currentDesktopChanged.disconnect(wrapped);
     }
 
-    onActivitiesChanged(handler: () => void): void {
-        Workspace.activitiesChanged.connect(() => {
+    onActivitiesChanged(handler: () => void): () => void {
+        const wrapped = (): void => {
             logSignal('activitiesChanged', undefined, () => ({ activities: this.activities() }));
             handler();
-        });
+        };
+        Workspace.activitiesChanged.connect(wrapped);
+        return () => Workspace.activitiesChanged.disconnect(wrapped);
     }
 
-    onDesktopsChanged(handler: () => void): void {
-        Workspace.desktopsChanged.connect(() => {
+    onDesktopsChanged(handler: () => void): () => void {
+        const wrapped = (): void => {
             logSignal('desktopsChanged', undefined, () => ({ desktops: this.desktops() }));
             handler();
-        });
+        };
+        Workspace.desktopsChanged.connect(wrapped);
+        return () => Workspace.desktopsChanged.disconnect(wrapped);
     }
 
     /** The mouse pointer's current position in global screen coordinates. */
@@ -130,29 +141,53 @@ export class WorkspaceAdapter {
         Workspace.activeWindow = null;
     }
 
-    onWindowAdded(handler: (window: WindowAdapter) => void): void {
-        Workspace.windowAdded.connect((window) => {
+    onWindowAdded(handler: (window: WindowAdapter) => void): () => void {
+        const wrapped = (window: Window): void => {
             const win = new WindowAdapter(window);
             logSignal('windowAdded', win, () => windowAddedFields(win));
-            win.watchChangesForLog();
+            this.forgetLogWatch(win.id);
+            this.logWatchByWindow.set(win.id, win.watchChangesForLog());
             handler(win);
-        });
+        };
+        Workspace.windowAdded.connect(wrapped);
+        return () => Workspace.windowAdded.disconnect(wrapped);
     }
 
-    onWindowRemoved(handler: (window: WindowAdapter) => void): void {
-        Workspace.windowRemoved.connect((window) => {
+    onWindowRemoved(handler: (window: WindowAdapter) => void): () => void {
+        const wrapped = (window: Window): void => {
             const win = new WindowAdapter(window);
             logSignal('windowRemoved', win);
+            this.forgetLogWatch(win.id);
             handler(win);
-        });
+        };
+        Workspace.windowRemoved.connect(wrapped);
+        return () => Workspace.windowRemoved.disconnect(wrapped);
     }
 
-    onWindowActivated(handler: (window: WindowAdapter | null) => void): void {
-        Workspace.windowActivated.connect((window) => {
+    onWindowActivated(handler: (window: WindowAdapter | null) => void): () => void {
+        const wrapped = (window: Window | null): void => {
             const win = window ? new WindowAdapter(window) : null;
             logSignal('windowActivated', win);
             handler(win);
-        });
+        };
+        Workspace.windowActivated.connect(wrapped);
+        return () => Workspace.windowActivated.disconnect(wrapped);
+    }
+
+    /** Disconnects every logging-only window connection made from `windowAdded`; for teardown when Drift stops. */
+    dispose(): void {
+        for (const disconnect of this.logWatchByWindow.values()) {
+            disconnect();
+        }
+        this.logWatchByWindow.clear();
+    }
+
+    private forgetLogWatch(windowId: string): void {
+        const disconnect = this.logWatchByWindow.get(windowId);
+        if (disconnect !== undefined) {
+            this.logWatchByWindow.delete(windowId);
+            disconnect();
+        }
     }
 
     /**

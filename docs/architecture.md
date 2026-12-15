@@ -87,20 +87,36 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 
 | Module | Purpose |
 |---|---|
-| [`drift/src/core/`](../drift/src/core) | Pure, KWin-free layout model: `Grid`, `Column`, and the coordinate math in `coordinates.ts`. Fully unit-tested. |
+| [`drift/src/core/`](../drift/src/core) | Pure, KWin-free layout model: `Grid`, `Column`, the coordinate math in `coordinates.ts`, the adoption inference in `adoption.ts` (rows, columns and stacks of already-open windows from their geometry), and `window-marks.ts` (the mark set Drift remembers: `skipTaskbar`, `undocked`). Fully unit-tested. |
 | [`drift/src/viewport/`](../drift/src/viewport) | Pure "camera" (`Viewport`) and the timer-driven scroll animation (`Animator`), plus `AxisMotion` (per-column x / per-tile y-height position smoothing) and `SharedTicker` (lets both share one real `Timer`). Fully unit-tested. |
-| [`drift/src/kwin/`](../drift/src/kwin) | The only code that touches the live KWin API: `WindowAdapter` (incl. `setKeepAbove`/`setSkipTaskbar`), `WorkspaceAdapter`, `GeometrySync`, `createQmlTimer`, `createLogSink` (`log-sink.ts`, glue that builds a QML `LocalStorage` helper), `MinimapOverlay`, and `FocusFlashOverlay` (the on-screen overlays). With logging on, the window and workspace adapters log at the KWin boundary through `boundary-log.ts`: `logCall` before every state-changing KWin call (`setFrameGeometry`, `activate`, ...) and `logSignal` before every handled KWin signal reaches Drift; with logging off both return after one boolean check. Thin by design; only `toRealRect`/`toVirtualX`, `GeometrySync`'s echo tracking, `boundary-log.ts` and the KWin-free `log-store-sink.ts` are unit-tested. |
+| [`drift/src/kwin/`](../drift/src/kwin) | The only code that touches the live KWin API: `WindowAdapter` (incl. `setKeepAbove`/`setSkipTaskbar`), `WorkspaceAdapter`, `GeometrySync`, `createQmlTimer`, `createLogSink` (`log-sink.ts`) and `createWindowMarks` (`mark-store.ts`), both opening their database through the shared QML `LocalStorage` glue in `local-storage.ts`, `MinimapOverlay`, and `FocusFlashOverlay` (the on-screen overlays). With logging on, the window and workspace adapters log at the KWin boundary through `boundary-log.ts`: `logCall` before every state-changing KWin call (`setFrameGeometry`, `activate`, ...) and `logSignal` before every handled KWin signal reaches Drift; with logging off both return after one boolean check. Thin by design; only `toRealRect`/`toVirtualX`, `GeometrySync`'s echo tracking, `boundary-log.ts` and the KWin-free `log-store-sink.ts` and `mark-store.ts` are unit-tested. |
 | [`drift/src/ui/`](../drift/src/ui) | Pure, KWin-free view-model builders consumed by the `kwin/` overlays: `buildMinimapSnapshot` (minimap.ts) and `flashOpacity` (focus-flash.ts). Fully unit-tested, mirroring `drift/src/debug/`'s role. |
 | [`drift/src/input/`](../drift/src/input) | Wires KWin interaction events (drag lifecycle, global shortcuts) to `core`/`viewport` calls, including drag-reorder (`drag.ts`) and drag-to-stack's hover resolution (`drag-hover.ts`). |
 | [`drift/src/config/`](../drift/src/config) | Settings defaults and `kwinrc` config loading. |
-| [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), and `WindowManager` (routes/reassigns windows to stacks). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
+| [`drift/src/runtime/`](../drift/src/runtime) | Orchestration layer that composes the pure modules and adapters: `Controller` (root), `Strip` (one strip = `Grid` + `Viewport` + `Animator` + `ColumnRegistry`), `StripStack` (one or more strips of `Strip`s, see [Strips](#strips)), `StripManager` (one `StripStack` per activity+desktop, see [Activities and Virtual Desktops](#activities-and-virtual-desktops)), `WindowManager` (routes/reassigns windows to stacks), and `adopt-windows` (adopts the windows already open when Drift starts). Also holds the extracted `window-events` handlers and `workspace-signals` registration. |
 | [`drift/src/utils/`](../drift/src/utils) | Small cross-cutting helpers: `SignalManager`, which tracks adapter disconnect thunks and tears them all down in one call. |
 | [`drift/src/debug/`](../drift/src/debug) | Tiling-state model for the REQ-7 snapshots in the diagnostic log (`buildRowSnapshot`; formatted by `formatSnapshot`), and `log-format.ts`, the pure entry formatter shared by the boundary log and runtime code (window identity `win=<id> class=<resourceClass> title="<caption>"`, rects, `key=value` fields). `drift/src/debug.ts` is the single diagnostic log channel; entries go to an injected sink. With logging on, `kwin/log-sink.ts` and `kwin/log-store-sink.ts` store them in a LocalStorage database (WAL, one transaction per entry, newest 10 MB kept), and `drift/bin/export-log.py` prints them. |
-| [`drift/src/main.ts`](../drift/src/main.ts) | Entry point (`init`) called by the QML host. Reads settings, calls `startLog`, then constructs and starts the `Controller`; contains no other logic. |
+| [`drift/src/main.ts`](../drift/src/main.ts) | Entry points called by the QML host. `init` reads settings, calls `startLog`, then constructs and starts the `Controller`; `shutdown` stops it when KWin unloads or disables the script. Contains no other logic. |
 
 Design principle: `core/` and `viewport/` never import from `kwin/`.
 All KWin API access is isolated to `kwin/`, so the layout and animation logic can be unit-tested without a running compositor.
 The `runtime/` layer is where the whole application is composed: it draws on the `kwin/` adapters and the `input/` bindings, which `core/` and `viewport/` never do.
+
+Drift remembers the window properties it sets that outlive it.
+`StripStack` records `skipTaskbar` on the windows of a row it parks and clears it on the row it shows, and `WindowManager` records `undocked` when the user undocks a window and clears it on redock.
+A window's marks are dropped when it closes; windows floated by a rule are not marked.
+`kwin/mark-store.ts` keeps the marks in memory and writes each effective change to the LocalStorage database `drift-marks`, separate from the diagnostic log; a row switch writes in one transaction.
+If the database cannot be opened or read, Drift starts with no marks and keeps them in memory only; failed writes are logged and retried, and after three failures in a row the store stops writing for the session.
+Window ids are the string form of KWin's `internalId` (`WindowAdapter.id`).
+
+When Drift starts, `runtime/adopt-windows.ts` adopts the windows that are already open, before any workspace signal is connected.
+It clears `skipTaskbar` on windows marked `skipTaskbar` and drops the marks of windows that no longer exist.
+Windows marked `undocked` stay floating with their keep-above state, and the undock toggle redocks them; windows matched by a `float` rule are floated as on open.
+The remaining tileable windows are grouped into rows, columns and stacks from their geometry (`core/adoption.ts`, measured against the unmargined working area that also spaces the rows).
+`StripManager.adopt`, `StripStack.adopt` and `Strip.adoptColumns` build them in one pass, with rule widths applied and the rule alignment of each row's focused column.
+The active window keeps focus and its row becomes active; Drift activates no window.
+Each row renders once without animation through `GeometrySync.applyIfMoved`, so a window already in place gets no geometry write.
+A failure is logged, and Drift keeps tiling windows opened afterwards.
 
 ## Data Flow
 
@@ -132,3 +148,12 @@ sequenceDiagram
 Each tick, `Strip`'s `render()` recomputes every tiled window's real geometry from its column's virtual rect and the current viewport offset (`GeometrySync.apply`, which calls `toRealRect`), and writes it via `WindowAdapter.setFrameGeometry`.
 The same `render()`/`revealFocused()` pair runs after a window is added, removed, or resized, and after drag-reorder — so all layout changes funnel through one path from virtual coordinates to real screen geometry.
 `GeometrySync` also records what it last wrote per window (`isEcho`), so `window-events.ts` can distinguish a `frameGeometryChanged` signal caused by Drift's own write from one caused by the user interactively resizing a window.
+
+## Script Stop
+
+When KWin unloads or disables the script, it destroys the QML root, whose `Component.onDestruction` calls `shutdown`.
+`Controller.stop` disconnects the workspace signals, the logging-only window signals and the shortcuts first, so no handler runs against a half-stopped instance.
+It then disconnects every per-window subscription, stops and destroys the QML timers, and destroys the overlays.
+It moves no window and changes no window mark, so the next start adopts the windows as they are.
+Connections made from JavaScript to objects that outlive the script, such as `Workspace` and windows, survive the script unless they are disconnected, which is why every adapter subscription returns a disconnect function.
+Shortcut names stay registered with the global shortcut service; a later instance registers the same names and only it reacts.

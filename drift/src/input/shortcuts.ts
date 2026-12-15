@@ -37,183 +37,148 @@ export interface ShortcutActions {
     toggleFloating(): void;
 }
 
-export function registerShortcuts(parent: QmlObject, settings: Settings, actions: ShortcutActions): void {
-    createShortcut(parent, 'DriftFocusLeft', 'Drift: Focus Column Left', settings.shortcutFocusLeft, actions.focusLeft);
-    createShortcut(
-        parent,
-        'DriftFocusRight',
-        'Drift: Focus Column Right',
-        settings.shortcutFocusRight,
-        actions.focusRight,
-    );
-    createShortcut(
-        parent,
+/** Registers every Drift shortcut; returns a function that releases them all and reports how many it
+ * released (zero on later calls). The names stay known to the global shortcut service. */
+export function registerShortcuts(parent: QmlObject, settings: Settings, actions: ShortcutActions): () => number {
+    const stops: Array<() => void> = [];
+    const register = (name: string, text: string, sequence: string, onActivated: () => void): void => {
+        stops.push(createShortcut(parent, name, text, sequence, onActivated));
+    };
+    register('DriftFocusLeft', 'Drift: Focus Column Left', settings.shortcutFocusLeft, actions.focusLeft);
+    register('DriftFocusRight', 'Drift: Focus Column Right', settings.shortcutFocusRight, actions.focusRight);
+    register(
         'DriftCycleAlignLeft',
         'Drift: Cycle Column Align Left',
         settings.shortcutCycleAlignLeft,
         actions.cycleAlignLeft,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftCycleAlignRight',
         'Drift: Cycle Column Align Right',
         settings.shortcutCycleAlignRight,
         actions.cycleAlignRight,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftViewportShiftLeft',
         'Drift: Shift Viewport Left',
         settings.shortcutViewportShiftLeft,
         actions.shiftViewportLeft,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftViewportShiftRight',
         'Drift: Shift Viewport Right',
         settings.shortcutViewportShiftRight,
         actions.shiftViewportRight,
     );
-    createShortcut(parent, 'DriftNavigateUp', 'Drift: Navigate Up', settings.shortcutNavigateUp, actions.navigateUp);
-    createShortcut(
-        parent,
-        'DriftNavigateDown',
-        'Drift: Navigate Down',
-        settings.shortcutNavigateDown,
-        actions.navigateDown,
-    );
-    createShortcut(
-        parent,
+    register('DriftNavigateUp', 'Drift: Navigate Up', settings.shortcutNavigateUp, actions.navigateUp);
+    register('DriftNavigateDown', 'Drift: Navigate Down', settings.shortcutNavigateDown, actions.navigateDown);
+    register(
         'DriftMoveWindowToStripAbove',
         'Drift: Move Window To Strip Above',
         settings.shortcutMoveWindowToStripAbove,
         actions.moveWindowToStripAbove,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftMoveWindowToStripBelow',
         'Drift: Move Window To Strip Below',
         settings.shortcutMoveWindowToStripBelow,
         actions.moveWindowToStripBelow,
     );
-    createShortcut(
-        parent,
-        'DriftAbsorbRight',
-        'Drift: Absorb Column Right',
-        settings.shortcutAbsorbRight,
-        actions.absorbRight,
-    );
-    createShortcut(parent, 'DriftExpel', 'Drift: Expel Focused Tile', settings.shortcutExpel, actions.expel);
-    createShortcut(
-        parent,
-        'DriftMoveWindowLeft',
-        'Drift: Move Window Left',
-        settings.shortcutMoveWindowLeft,
-        actions.moveWindowLeft,
-    );
-    createShortcut(
-        parent,
+    register('DriftAbsorbRight', 'Drift: Absorb Column Right', settings.shortcutAbsorbRight, actions.absorbRight);
+    register('DriftExpel', 'Drift: Expel Focused Tile', settings.shortcutExpel, actions.expel);
+    register('DriftMoveWindowLeft', 'Drift: Move Window Left', settings.shortcutMoveWindowLeft, actions.moveWindowLeft);
+    register(
         'DriftMoveWindowRight',
         'Drift: Move Window Right',
         settings.shortcutMoveWindowRight,
         actions.moveWindowRight,
     );
-    createShortcut(parent, 'DriftStripUp', 'Drift: Strip Up', settings.shortcutStripUp, actions.stripUp);
-    createShortcut(parent, 'DriftStripDown', 'Drift: Strip Down', settings.shortcutStripDown, actions.stripDown);
-    createShortcut(
-        parent,
+    register('DriftStripUp', 'Drift: Strip Up', settings.shortcutStripUp, actions.stripUp);
+    register('DriftStripDown', 'Drift: Strip Down', settings.shortcutStripDown, actions.stripDown);
+    register(
         'DriftMoveColumnToStripAbove',
         'Drift: Move Column To Strip Above',
         settings.shortcutMoveColumnToStripAbove,
         actions.moveColumnToStripAbove,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftMoveColumnToStripBelow',
         'Drift: Move Column To Strip Below',
         settings.shortcutMoveColumnToStripBelow,
         actions.moveColumnToStripBelow,
     );
-    createShortcut(
-        parent,
-        'DriftFocusFirst',
-        'Drift: Focus First Column',
-        settings.shortcutFocusFirst,
-        actions.focusFirst,
-    );
-    createShortcut(parent, 'DriftFocusLast', 'Drift: Focus Last Column', settings.shortcutFocusLast, actions.focusLast);
-    createShortcut(
-        parent,
+    register('DriftFocusFirst', 'Drift: Focus First Column', settings.shortcutFocusFirst, actions.focusFirst);
+    register('DriftFocusLast', 'Drift: Focus Last Column', settings.shortcutFocusLast, actions.focusLast);
+    register(
         'DriftMoveWindowToStart',
         'Drift: Move Window To Start',
         settings.shortcutMoveWindowToStart,
         actions.moveWindowToStart,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftMoveWindowToEnd',
         'Drift: Move Window To End',
         settings.shortcutMoveWindowToEnd,
         actions.moveWindowToEnd,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftViewportShiftToStart',
         'Drift: Shift Viewport To Start',
         settings.shortcutViewportShiftToStart,
         actions.shiftViewportToStart,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftViewportShiftToEnd',
         'Drift: Shift Viewport To End',
         settings.shortcutViewportShiftToEnd,
         actions.shiftViewportToEnd,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftIncreaseColumnWidth',
         'Drift: Increase Column Width',
         settings.shortcutIncreaseColumnWidth,
         actions.increaseColumnWidth,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftDecreaseColumnWidth',
         'Drift: Decrease Column Width',
         settings.shortcutDecreaseColumnWidth,
         actions.decreaseColumnWidth,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftIncreaseWindowHeight',
         'Drift: Increase Window Height',
         settings.shortcutIncreaseWindowHeight,
         actions.increaseWindowHeight,
     );
-    createShortcut(
-        parent,
+    register(
         'DriftDecreaseWindowHeight',
         'Drift: Decrease Window Height',
         settings.shortcutDecreaseWindowHeight,
         actions.decreaseWindowHeight,
     );
-    createShortcut(
-        parent,
-        'DriftToggleFloating',
-        'Drift: Toggle Floating',
-        settings.shortcutToggleFloating,
-        actions.toggleFloating,
-    );
+    register('DriftToggleFloating', 'Drift: Toggle Floating', settings.shortcutToggleFloating, actions.toggleFloating);
+    return () => {
+        const pending = stops.splice(0);
+        pending.forEach((stop) => {
+            try {
+                stop();
+            } catch (error) {
+                debug(`shortcut release failed (${String(error)})`);
+            }
+        });
+        return pending.length;
+    };
 }
 
+/** Creates one global shortcut; returns a function that disconnects and destroys its handler. */
 export function createShortcut(
     parent: QmlObject,
     name: string,
     text: string,
     sequence: string,
     onActivated: () => void,
-): void {
+): () => void {
     const qml = `import QtQuick 6.0
 import org.kde.kwin 3.0
 ShortcutHandler {
@@ -222,8 +187,13 @@ ShortcutHandler {
     sequence: ${JSON.stringify(sequence)}
 }`;
     const handler = Qt.createQmlObject(qml, parent) as QmlShortcutHandler;
-    handler.activated.connect(() => {
+    const onHandlerActivated = (): void => {
         debug(`shortcut activated: ${name}`);
         onActivated();
-    });
+    };
+    handler.activated.connect(onHandlerActivated);
+    return () => {
+        handler.activated.disconnect(onHandlerActivated);
+        handler.destroy();
+    };
 }

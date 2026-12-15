@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { Rect } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
 import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
+import type { AdoptionBuildStack } from './adoption-build';
 import type { StripStack } from './strip-stack';
 import { StripManager, type StripStackFactory } from './strip-manager';
 
@@ -33,6 +35,8 @@ interface FakeStripStack {
     updateArea: ReturnType<typeof vi.fn>;
     snapshotStack: ReturnType<typeof vi.fn>;
     stripIndexOf: ReturnType<typeof vi.fn>;
+    adopt: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -50,6 +54,8 @@ function fakeStripStack(): FakeStripStack {
         rows: [],
     }));
     const stripIndexOf = vi.fn<(windowId: string) => number | null>(() => 0);
+    const adopt = vi.fn(() => ({ written: 1, inPlace: 2 }));
+    const dispose = vi.fn();
     const stack = {
         addWindow,
         removeWindow,
@@ -60,6 +66,8 @@ function fakeStripStack(): FakeStripStack {
         updateArea,
         snapshotStack,
         stripIndexOf,
+        adopt,
+        dispose,
     } as unknown as StripStack;
     return {
         stack,
@@ -72,6 +80,8 @@ function fakeStripStack(): FakeStripStack {
         updateArea,
         snapshotStack,
         stripIndexOf,
+        adopt,
+        dispose,
     };
 }
 
@@ -121,6 +131,29 @@ describe('StripManager', () => {
         (received[0] as (trigger: SnapshotTrigger) => void)('drag-start');
 
         expect(triggers).toEqual(['drag-start']);
+    });
+
+    it('passes its window marks to every stack it creates', () => {
+        const marks = createMemoryWindowMarks();
+        const received: unknown[] = [];
+        const manager = new StripManager(
+            AREA,
+            SETTINGS,
+            fakeTimer(),
+            fakeWorkspaceAdapter('a', 'd1'),
+            (...args) => {
+                received.push(args[8]);
+                return fakeStripStack().stack;
+            },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            marks,
+        );
+        manager.addTo('a', 'd1', fakeWin('w1'));
+
+        expect(received).toEqual([marks]);
     });
 
     it('snapshotStacks returns one stack per key, split into activity and desktop and sorted by key', () => {
@@ -318,6 +351,28 @@ describe('StripManager', () => {
         manager.stripStackFor('b', 'd1');
         expect(created.length).toBe(countBefore + 1);
     });
+
+    it('dispose disposes every strip stack', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('b', 'd1', fakeWin('w2'));
+
+        manager.dispose();
+
+        expect(created).toHaveLength(2);
+        created.forEach((fake) => expect(fake.dispose).toHaveBeenCalledTimes(1));
+    });
+
+    it('prune disposes only the strip stacks it drops', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('b', 'd1', fakeWin('w2'));
+
+        manager.prune(new Set(['a']), new Set(['d1']));
+
+        expect(created[0].dispose).not.toHaveBeenCalled();
+        expect(created[1].dispose).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('StripManager.applyRuleOverrides', () => {
@@ -360,5 +415,59 @@ describe('StripManager.applyRuleOverrides', () => {
 
         expect(created[0].setFocusedColumnWidth).toHaveBeenCalledWith(900);
         expect(created[0].alignFocusedColumn).toHaveBeenCalledWith('left');
+    });
+});
+
+describe('StripManager.adopt', () => {
+    function buildStack(desktop: string, id: string): AdoptionBuildStack {
+        return {
+            activity: 'a',
+            desktop,
+            activeRow: 0,
+            rows: [
+                {
+                    index: 0,
+                    focusWindowId: null,
+                    columns: [{ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] }],
+                },
+            ],
+        };
+    }
+
+    it('routes each stack to its strip stack and records owners', () => {
+        const { manager, created } = makeManager();
+        const first = buildStack('d1', 'w1');
+        const second = buildStack('d2', 'w2');
+
+        const count = manager.adopt([first, second]);
+
+        expect(created).toHaveLength(2);
+        expect(created[0].adopt).toHaveBeenCalledWith(first.rows, 0);
+        expect(created[1].adopt).toHaveBeenCalledWith(second.rows, 0);
+        expect(manager.ownerOf('w1')).toBe('a|d1');
+        expect(manager.ownerOf('w2')).toBe('a|d2');
+        expect(count).toEqual({ written: 2, inPlace: 4 });
+    });
+
+    it('records no owner for a skipped stack', () => {
+        const { manager, created } = makeManager();
+        manager.stripStackFor('a', 'd1');
+        created[0].adopt.mockReturnValue(null);
+        created[0].stripIndexOf.mockReturnValue(null);
+
+        expect(manager.adopt([buildStack('d1', 'w1')])).toEqual({ written: 0, inPlace: 0 });
+        expect(manager.ownerOf('w1')).toBeNull();
+    });
+
+    it('records owners of windows a failing build already placed', () => {
+        const { manager, created } = makeManager();
+        manager.stripStackFor('a', 'd1');
+        created[0].adopt.mockImplementation(() => {
+            throw new Error('render failed');
+        });
+        created[0].stripIndexOf.mockImplementation((id: string) => (id === 'w1' ? 0 : null));
+
+        expect(() => manager.adopt([buildStack('d1', 'w1')])).toThrow('render failed');
+        expect(manager.ownerOf('w1')).toBe('a|d1');
     });
 });

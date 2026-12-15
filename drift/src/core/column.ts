@@ -171,6 +171,25 @@ export class Column {
         }
     }
 
+    /** Sets the tile heights top to bottom, scaled proportionally so they fill the column, fractions
+     * kept. A list of the wrong length, or with a non-positive or non-finite entry, gives an even
+     * split instead. */
+    setTileHeights(heights: readonly number[]): void {
+        const count = this.stack.length;
+        const budget = this.heightSum();
+        const valid = heights.length === count && heights.every((height) => Number.isFinite(height) && height > 0);
+        if (!valid) {
+            for (const tile of this.stack) {
+                tile.height = budget / count;
+            }
+            return;
+        }
+        const scaled = scaleToBudget(heights, budget);
+        this.stack.forEach((tile, index) => {
+            tile.height = scaled[index] ?? tile.height;
+        });
+    }
+
     /** Resizes one tile, taking the delta from its neighbor on the moved edge's side —
      * heights always sum to the column's fixed total, there is no "grow the column"
      * option vertically the way `Grid.resizeColumn` has horizontally. A no-op if there
@@ -354,4 +373,10 @@ export class Column {
         }
         return index;
     }
+}
+
+/** Scales `heights` proportionally so they sum to `budget`, keeping fractions. */
+function scaleToBudget(heights: readonly number[], budget: number): number[] {
+    const sum = heights.reduce((total, height) => total + height, 0);
+    return heights.map((height) => (height * budget) / sum);
 }

@@ -4,7 +4,8 @@
 // parent for the runtime QML objects the bundle creates (the animation Timer and the
 // shortcut handlers), plus this file's own resolved directory (so the bundle can find
 // its shipped sibling files, e.g. contents/bin/setup-shortcuts.sh, on disk). All
-// window management lives in the TypeScript; this stays thin.
+// window management lives in the TypeScript; this stays thin. When KWin unloads or
+// disables the script it destroys this item, and onDestruction tears the bundle down.
 
 import QtQuick 6.0
 import org.kde.kwin 3.0
@@ -15,5 +16,9 @@ Item {
 
     Component.onCompleted: {
         Drift.init(qmlBase, Qt.resolvedUrl("."));
+    }
+
+    Component.onDestruction: {
+        Drift.shutdown();
     }
 }

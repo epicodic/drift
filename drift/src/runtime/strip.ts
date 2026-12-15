@@ -29,6 +29,7 @@ import { AxisMotion } from '../viewport/axis-motion';
 import { DwellTimer } from '../utils/dwell-timer';
 import { ANIMATION_TICK_MS, SharedTicker } from '../viewport/shared-ticker';
 import { Viewport } from '../viewport/viewport';
+import type { AdoptionBuildColumn, AdoptionBuildRow, AdoptionRenderCount } from './adoption-build';
 import { ColumnRegistry, type TileLocation } from './column-registry';
 import {
     onFullScreenChanged,
@@ -415,6 +416,137 @@ export class Strip {
         }
     }
 
+    /** Builds an adopted row in one pass: appends its columns and stacks, keeps the windows' x by
+     * anchoring the viewport, sets row focus, applies the focused column's rule alignment and reveals
+     * the active window's column. Renders, animates and activates nothing; call `renderAdopted` next. */
+    adoptColumns(row: AdoptionBuildRow, stripDragHooks?: StripDragHooks): void {
+        const placed: { spec: AdoptionBuildColumn; column: Column }[] = [];
+        let focus: TileLocation | null = null;
+        for (const spec of row.columns) {
+            if (spec.tiles.length === 0) {
+                // Guards against an empty column in the build input; adoption drops those before here.
+                continue;
+            }
+            const column = this.grid.addColumn(Math.round(spec.width));
+            for (let index = 1; index < spec.tiles.length; index++) {
+                column.insertTileAt(index);
+            }
+            column.setTileHeights(spec.tiles.map((tile) => tile.height));
+            const tileIds = column.tiles().map((tile) => tile.id);
+            for (let index = 0; index < spec.tiles.length; index++) {
+                const build = spec.tiles[index];
+                const tileId = tileIds[index];
+                if (build === undefined || tileId === undefined) {
+                    continue;
+                }
+                this.wireTile(build.win, column, tileId, false, stripDragHooks);
+                if (build.win.id === row.focusWindowId) {
+                    focus = { columnId: column.id, tileId };
+                }
+            }
+            placed.push({ spec, column });
+        }
+        if (placed.length === 0) {
+            return;
+        }
+        this.viewport.setContentGeometry(this.grid.contentLeft(), this.grid.virtualWidth());
+        this.anchorAdoptedRow(focus);
+        const focused = this.focusAdoptedRow(focus);
+        if (focused === null) {
+            return;
+        }
+        const align = placed.find((entry) => entry.column === focused)?.spec.align ?? null;
+        const alignOffset = align === null ? null : this.alignTarget(align);
+        if (alignOffset !== null) {
+            this.viewport.setOffset(alignOffset);
+        }
+        if (focus !== null && !focused.hidden) {
+            const rect = this.grid.columnRect(focused.id);
+            this.viewport.setOffset(
+                this.viewport.offsetToRevealOnScreen(rect.x, rect.width, this.marginedScreenBounds()),
+            );
+        }
+    }
+
+    /** Renders an adopted row once, without animation: every tile snaps to its target, and a window
+     * already there gets no geometry write. */
+    renderAdopted(verticalOffsetY: number): AdoptionRenderCount {
+        this.verticalOffsetY = verticalOffsetY;
+        this.viewport.setContentGeometry(this.grid.contentLeft(), this.grid.virtualWidth());
+        const count: AdoptionRenderCount = { written: 0, inPlace: 0 };
+        for (const column of this.grid.columns()) {
+            const columnRect = this.grid.columnRect(column.id);
+            for (const tile of column.tiles()) {
+                const key = this.tileKey(column.id, tile.id);
+                if (this.fullScreenTiles.has(key) || (!column.hidden && this.minimizedTiles.has(key))) {
+                    continue;
+                }
+                const win = this.registry.get(column.id, tile.id);
+                if (win === undefined) {
+                    continue;
+                }
+                const rect = Object.assign({}, column.tileRect(tile.id, columnRect), { x: columnRect.x });
+                this.tileXMotion.snapTo(win.id, rect.x);
+                this.tileYMotion.snapTo(win.id, rect.y);
+                this.tileWidthMotion.snapTo(win.id, rect.width);
+                this.tileHeightMotion.snapTo(win.id, rect.height);
+                if (this.geometrySync.applyIfMoved(win, rect, this.viewport.offset(), this.verticalOffsetY)) {
+                    count.written++;
+                } else {
+                    count.inPlace++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** Sets the viewport so the anchor tile's window keeps its current x: the active window's tile when
+     * it is visible in this row, else the top tile of the leftmost visible column, else offset 0. */
+    private anchorAdoptedRow(focus: TileLocation | null): void {
+        const anchor = focus !== null && !this.grid.isHidden(focus.columnId) ? focus : this.leftmostVisibleTile();
+        const win = anchor === null ? undefined : this.registry.get(anchor.columnId, anchor.tileId);
+        if (win === undefined) {
+            this.viewport.setOffset(0);
+            return;
+        }
+        this.alignViewportToWindow(win);
+    }
+
+    private leftmostVisibleTile(): TileLocation | null {
+        const column = this.grid.columns().find((candidate) => !candidate.hidden);
+        const top = column?.tiles()[0];
+        return column === undefined || top === undefined ? null : { columnId: column.id, tileId: top.id };
+    }
+
+    /** Row focus after adoption: the active window's tile; otherwise the top tile of the leftmost visible
+     * column fully in view, else of the leftmost visible column, else of the leftmost column. */
+    private focusAdoptedRow(focus: TileLocation | null): Column | null {
+        if (focus !== null) {
+            this.grid.setFocus(focus.columnId);
+            const column = this.grid.column(focus.columnId);
+            column?.setFocusedTile(focus.tileId);
+            return column;
+        }
+        const columns = this.grid.columns();
+        const visible = columns.filter((column) => !column.hidden);
+        const offset = this.viewport.offset();
+        const width = this.viewport.viewportWidth();
+        const inView = visible.find((column) => {
+            const rect = this.grid.columnRect(column.id);
+            return rect.x - offset >= 0 && rect.x + rect.width - offset <= width;
+        });
+        const chosen = inView ?? visible[0] ?? columns[0];
+        if (chosen === undefined) {
+            return null;
+        }
+        this.grid.setFocus(chosen.id);
+        const top = chosen.tiles()[0];
+        if (top !== undefined) {
+            chosen.setFocusedTile(top.id);
+        }
+        return chosen;
+    }
+
     /** Registers `win` as `tileId` within `column`: registry bookkeeping, minimize/fullscreen
      * state, and the geometry/minimize/fullscreen/drag-reorder signal wiring every tile needs
      * regardless of whether it landed via `addWindow` or `addWindowStack`. */
@@ -587,6 +719,14 @@ export class Strip {
         return this.registry.isEmpty();
     }
 
+    /** Teardown when Drift stops or this strip's stack is pruned: disconnects every tile's window signals and
+     * stops this strip's animation, motion and dwell ticks. Moves no window; a running animation stops at its
+     * last written frame. */
+    dispose(): void {
+        this.registry.destroyAll();
+        this.ticker.stopAll();
+    }
+
     /** Toggles `skipTaskbar` on every window currently in this strip — used while paging strips,
      * so an inactive strip's windows don't clutter the taskbar (docs:
      * 2026-09-01-row-navigation-design). */
@@ -594,6 +734,11 @@ export class Strip {
         for (const win of this.registry.windows()) {
             win.setSkipTaskbar(skipTaskbar);
         }
+    }
+
+    /** Ids of every window this strip holds; the same windows `setSkipTaskbar` changes. */
+    windowIds(): string[] {
+        return this.registry.windows().map((win) => win.id);
     }
 
     activateWindow(win: WindowAdapter): void {
@@ -902,9 +1047,18 @@ export class Strip {
      * out: cycleAlign's own multi-monitor wraparound behavior is separately tuned and
      * tested, and this method doesn't need it. */
     alignFocusedColumn(align: ColumnAlign): void {
+        const target = this.alignTarget(align);
+        if (target === null) {
+            return;
+        }
+        this.animator.animate(this.viewport.offset(), target, this.settings.animationDurationMs);
+    }
+
+    /** Viewport offset that aligns the focused column on its screen; null without a visible focused column. */
+    private alignTarget(align: ColumnAlign): number | null {
         const focused = this.grid.focusedColumn();
         if (focused === null || focused.hidden) {
-            return;
+            return null;
         }
         const rect = this.grid.columnRect(focused.id);
         const screens = this.marginedScreenBounds();
@@ -912,8 +1066,7 @@ export class Strip {
         const screenIndex = currentScreenIndex(rect.x, rect.width, offset, screens);
         const screen = screenIndex === null ? { left: 0, width: this.viewport.viewportWidth() } : screens[screenIndex];
         const offsets = alignOffsets(rect.x, rect.width, screen);
-        const target = align === 'left' ? offsets.left : align === 'right' ? offsets.right : offsets.center;
-        this.animator.animate(offset, target, this.settings.animationDurationMs);
+        return align === 'left' ? offsets.left : align === 'right' ? offsets.right : offsets.center;
     }
 
     private animateViewportTo(target: number): void {

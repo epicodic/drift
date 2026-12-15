@@ -4,7 +4,7 @@
 
 `make build` compiles, lints, tests, and assembles the package into `.build/drift`, bundling [`drift/src/main.ts`](../drift/src/main.ts) and everything it imports into a single IIFE at [`.build/drift/contents/code/main.js`](../.build/drift/contents/code/main.js), using Rollup ([`rollup.config.mjs`](../rollup.config.mjs)) with the TypeScript plugin.
 The KWin package (`X-Plasma-API: declarativescript` in [`drift/metadata.json`](../drift/metadata.json)) loads [`.build/drift/contents/ui/main.qml`](../.build/drift/contents/ui/main.qml) as its entry point, which imports the bundle and calls `Drift.init(qmlBase)`.
-Rollup's `footer` option re-exposes the bundle's `init` as a top-level function so QML's `import "../code/main.js" as Drift` can call it — this matches the working Karousel build, not a documented QML/Rollup contract.
+Rollup's `footer` option re-exposes the bundle's `init` and `shutdown` as top-level functions so QML's `import "../code/main.js" as Drift` can call them — this matches the working Karousel build, not a documented QML/Rollup contract.
 
 The QML host exists because `declarativescript` KWin scripts have no built-in JavaScript timer primitive; [`drift/src/kwin/qml-timer.ts`](../drift/src/kwin/qml-timer.ts) creates a QML `Timer` element at runtime via `Qt.createQmlObject`, parented to the QML root passed into `init`.
 Global shortcuts ([`drift/src/input/shortcuts.ts`](../drift/src/input/shortcuts.ts)) are wired the same way, via QML `ShortcutHandler` elements.

@@ -45,10 +45,15 @@ interface KwinDesktop {
     readonly name: string;
 }
 
+/** KWin's `QUuid`: an object at runtime whose `toString()` gives `{…}` in lowercase (A1, DEC-3). */
+interface QUuid {
+    toString(): string;
+}
+
 /** A managed window. Geometry is set by assigning `frameGeometry` (docs §4). */
 interface Window {
     frameGeometry: QRect;
-    readonly internalId: string;
+    readonly internalId: QUuid;
     readonly caption: string;
     readonly normalWindow: boolean;
     readonly transient: boolean;

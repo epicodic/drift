@@ -84,6 +84,8 @@ PlasmaCore.Dialog {
 
 export interface StripOsd {
     show(label: string, hue: number, screenGeometry: Rect, direction: EdgeDirection): void;
+    /** Stops its timer, hides and destroys its QML objects; for teardown when Drift stops. */
+    destroy(): void;
 }
 
 /** `tickMs` reuses the viewport's own animation clock interval, same as
@@ -136,6 +138,11 @@ export function createStripOsd(
                     timer.stop();
                 }
             });
+        },
+        destroy(): void {
+            timer.destroy();
+            dialog.visible = false;
+            dialog.destroy();
         },
     };
 }

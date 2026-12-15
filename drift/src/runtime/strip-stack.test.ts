@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { EdgeDirection, Rect } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
+import type { WindowMarks } from '../core/window-marks';
 import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { stripHue, stripLabel } from '../ui/strip-identity';
 import type { Timer } from '../viewport/animator';
+import type { AdoptionBuildRow } from './adoption-build';
 import type { StripDragHooks, Strip } from './strip';
 import { StripStack, type StripFactory } from './strip-stack';
 
@@ -85,9 +88,13 @@ interface FakeStrip {
     detachFocusedTile: ReturnType<typeof vi.fn>;
     isEmpty: ReturnType<typeof vi.fn>;
     setSkipTaskbar: ReturnType<typeof vi.fn>;
+    windowIds: ReturnType<typeof vi.fn>;
     setFocusedColumnWidth: ReturnType<typeof vi.fn>;
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
+    adoptColumns: ReturnType<typeof vi.fn>;
+    renderAdopted: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
 }
 
 function fakeStrip(): FakeStrip {
@@ -130,10 +137,17 @@ function fakeStrip(): FakeStrip {
         detachFocusedTile: vi.fn(() => null),
         isEmpty: vi.fn(() => true),
         setSkipTaskbar: vi.fn(),
+        windowIds: vi.fn((): string[] => []),
         setFocusedColumnWidth: vi.fn(),
         alignFocusedColumn: vi.fn(),
         updateArea: vi.fn(),
+        adoptColumns: vi.fn(),
+        renderAdopted: vi.fn(() => ({ written: 1, inPlace: 1 })),
+        dispose: vi.fn(),
     };
+    fns.adoptColumns.mockImplementation((row: AdoptionBuildRow) => {
+        fns.windowIds.mockReturnValue(row.columns.flatMap((column) => column.tiles.map((tile) => tile.win.id)));
+    });
     const strip = { ...fns } as unknown as Strip;
     return { strip, ...fns };
 }
@@ -165,6 +179,7 @@ function makeStack(
     settingsOverride: Partial<typeof SETTINGS> = {},
     onActiveIndexChanged?: (index: number, direction: EdgeDirection) => void,
     onSnapshot?: (trigger: SnapshotTrigger) => void,
+    marks?: WindowMarks,
 ) {
     const { factory, created } = recordingFactory();
     const timer = fakeTimer();
@@ -179,9 +194,78 @@ function makeStack(
         onActiveIndexChanged,
         undefined,
         onSnapshot,
+        marks,
     );
     return { stack, created, timer, workspaceAdapter };
 }
+
+/** Real in-memory marks that also log the mark calls in order, batch boundaries included. */
+function trackedMarks(): { marks: WindowMarks; log: string[] } {
+    const inner = createMemoryWindowMarks();
+    const log: string[] = [];
+    const marks: WindowMarks = {
+        ...inner,
+        add: (id, mark) => {
+            log.push(`add ${id} ${mark}`);
+            inner.add(id, mark);
+        },
+        remove: (id, mark) => {
+            log.push(`remove ${id} ${mark}`);
+            inner.remove(id, mark);
+        },
+        batch: (run) => {
+            log.push('batch');
+            inner.batch(run);
+            log.push('end');
+        },
+    };
+    return { marks, log };
+}
+
+describe('StripStack skipTaskbar marks', () => {
+    it('marks the old row and unmarks the new row of a switch in one batch', () => {
+        const { marks, log } = trackedMarks();
+        marks.add('c', 'skipTaskbar');
+        const { stack, created } = makeStack({}, undefined, undefined, marks);
+        // Both rows hold windows, so leaving either one won't prune it.
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown(); // creates row 1 inside the switch
+        created[1].isEmpty.mockReturnValue(false);
+        created[1].windowIds.mockReturnValue(['a', 'b']);
+        created[0].windowIds.mockReturnValue(['c']);
+        log.length = 0;
+
+        stack.stripUp(); // leaves row 1 ('a', 'b') and enters row 0 ('c')
+
+        expect(created[1].setSkipTaskbar).toHaveBeenLastCalledWith(true);
+        expect(created[0].setSkipTaskbar).toHaveBeenLastCalledWith(false);
+        expect(log).toEqual(['batch', 'add a skipTaskbar', 'add b skipTaskbar', 'remove c skipTaskbar', 'end']);
+        expect(marks.has('a', 'skipTaskbar')).toBe(true);
+        expect(marks.has('c', 'skipTaskbar')).toBe(false);
+    });
+
+    it('unmarks a window that enters the active row through addWindow', () => {
+        const { marks } = trackedMarks();
+        marks.add('a', 'skipTaskbar');
+        const { stack } = makeStack({}, undefined, undefined, marks);
+
+        stack.addWindow(fakeWin('a'));
+
+        expect(marks.has('a', 'skipTaskbar')).toBe(false);
+    });
+
+    it('records nothing when the target row is already active', () => {
+        const { marks, log } = trackedMarks();
+        const { stack } = makeStack({}, undefined, undefined, marks);
+        const win = fakeWin('a');
+        stack.addWindow(win);
+        log.length = 0;
+
+        stack.activateWindow(win); // same row: switchToStrip returns early
+
+        expect(log).toEqual([]);
+    });
+});
 
 describe('StripStack snapshot triggers', () => {
     function recordingStack() {
@@ -420,6 +504,16 @@ describe('StripStack', () => {
         expect(created[0].decreaseColumnWidth).toHaveBeenCalled();
         expect(created[0].increaseWindowHeight).toHaveBeenCalled();
         expect(created[0].decreaseWindowHeight).toHaveBeenCalled();
+    });
+
+    it('dispose disposes every strip and stops its own timers', () => {
+        const { stack, created, timer } = makeStack();
+
+        stack.dispose();
+        timer.fire();
+
+        created.forEach((fake) => expect(fake.dispose).toHaveBeenCalledTimes(1));
+        created.forEach((fake) => expect(fake.render).not.toHaveBeenCalled());
     });
 });
 
@@ -1278,5 +1372,74 @@ describe('StripStack.setFocusedColumnWidth / alignFocusedColumn', () => {
         stack.alignFocusedColumn('left');
 
         expect(created[0].alignFocusedColumn).toHaveBeenCalledWith('left');
+    });
+});
+
+describe('StripStack.adopt', () => {
+    function buildRow(index: number, ids: string[]): AdoptionBuildRow {
+        return {
+            index,
+            focusWindowId: null,
+            columns: ids.map((id) => ({ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] })),
+        };
+    }
+
+    it('creates rows at the given indices and makes the given row active without switching', () => {
+        const onActive = vi.fn();
+        const onSnapshot = vi.fn();
+        const { marks, log } = trackedMarks();
+        const { stack, created } = makeStack({}, onActive, onSnapshot, marks);
+        const above = buildRow(-1, ['w1']);
+        const below = buildRow(2, ['w2']);
+
+        const count = stack.adopt([above, below], 2);
+
+        expect(created).toHaveLength(3); // strip 0 (eager), -1, 2
+        expect(created[1].adoptColumns).toHaveBeenCalledWith(above, expect.anything());
+        expect(created[2].adoptColumns).toHaveBeenCalledWith(below, expect.anything());
+        expect(stack.activeIndex()).toBe(2);
+        expect(stack.stripIndexOf('w1')).toBe(-1);
+        expect(stack.stripIndexOf('w2')).toBe(2);
+        expect(onActive).not.toHaveBeenCalled();
+        expect(onSnapshot).not.toHaveBeenCalled();
+        expect(log).toEqual(['batch', 'add w1 skipTaskbar', 'remove w2 skipTaskbar', 'end']);
+        expect(created[1].setSkipTaskbar).toHaveBeenCalledWith(true);
+        expect(created[2].setSkipTaskbar).toHaveBeenCalledWith(false);
+        expect(count).toEqual({ written: 2, inPlace: 2 });
+    });
+
+    it('renders every row once at its resting offset and prunes the empty strip 0', () => {
+        const { stack, created } = makeStack();
+
+        stack.adopt([buildRow(-1, ['w1']), buildRow(2, ['w2'])], 2);
+
+        expect(created[0].renderAdopted).not.toHaveBeenCalled();
+        expect(created[1].renderAdopted).toHaveBeenCalledTimes(1);
+        expect(created[1].renderAdopted).toHaveBeenCalledWith(3000); // camera 2000 − (−1 × 1000)
+        expect(created[2].renderAdopted).toHaveBeenCalledWith(0);
+        for (const strip of created) {
+            expect(strip.render).not.toHaveBeenCalled();
+            expect(strip.addWindow).not.toHaveBeenCalled();
+            expect(strip.activateWindow).not.toHaveBeenCalled();
+        }
+    });
+
+    it('keeps an empty active row', () => {
+        const { stack, created } = makeStack();
+
+        stack.adopt([buildRow(0, ['w1'])], 1);
+
+        expect(stack.activeIndex()).toBe(1);
+        expect(created).toHaveLength(2);
+        expect(created[1].renderAdopted).toHaveBeenCalledWith(0);
+        expect(created[0].renderAdopted).toHaveBeenCalledWith(1000);
+    });
+
+    it('skips a stack that already holds a window', () => {
+        const { stack, created } = makeStack();
+        stack.addWindow(fakeWin('x'));
+
+        expect(stack.adopt([buildRow(0, ['w1'])], 0)).toBeNull();
+        expect(created[0].adoptColumns).not.toHaveBeenCalled();
     });
 });
