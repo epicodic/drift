@@ -197,6 +197,35 @@ function fakeWindow(
 }
 
 describe('Strip', () => {
+    it('snapshotRow reports parked tiles, real geometry, offsets, and minimized/full-screen state', () => {
+        const strip = new Strip(AREA, SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
+        const w1 = fakeWindow('w1');
+        const w2 = fakeWindow('w2');
+        strip.addWindow(w1.adapter);
+        strip.addWindow(w2.adapter);
+
+        const row = strip.snapshotRow(2, false);
+
+        expect(row.index).toBe(2);
+        expect(row.active).toBe(false);
+        expect(row.columns).toHaveLength(2);
+        const tiles = row.columns.flatMap((column) => column.tiles);
+        expect(tiles.every((tile) => tile.parked)).toBe(true);
+        expect(tiles.map((tile) => tile.real)).toEqual([w1.adapter.frameGeometry(), w2.adapter.frameGeometry()]);
+        expect(tiles.every((tile) => !tile.hidden && !tile.fullScreen)).toBe(true);
+        expect(typeof row.offset).toBe('number');
+        expect(typeof row.targetOffset).toBe('number');
+        expect(row.offsetY).toBe(0);
+
+        w1.minimize();
+        w2.setIsFullScreen(true);
+        w2.triggerFullScreenChanged();
+        const after = strip.snapshotRow(2, true).columns.flatMap((column) => column.tiles);
+        expect(after[0].hidden).toBe(true);
+        expect(after[0].parked).toBe(false);
+        expect(after[1].fullScreen).toBe(true);
+    });
+
     it('updateArea resizes the grid height and re-renders windows at the new height', () => {
         const strip = new Strip(AREA, SETTINGS, fakeTimer(), fakeWorkspaceAdapter());
         const win = fakeWindow('w1');

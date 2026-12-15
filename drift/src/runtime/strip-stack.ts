@@ -13,6 +13,7 @@ import type { Rect, EdgeDirection } from '../core/coordinates';
 import { edgeDirection } from '../core/coordinates';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
+import type { StackSnapshot } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { combineStripStackSnapshot, type StripStackMinimapSnapshot } from '../ui/minimap';
@@ -282,6 +283,14 @@ export class StripStack {
             .map(([stripIndex, strip]) => ({ stripIndex, snapshot: strip.minimapSnapshot() }))
             .sort((a, b) => a.stripIndex - b.stripIndex);
         return combineStripStackSnapshot(strips, this.activeStripIndex, this.area.height);
+    }
+
+    /** Read-only REQ-7 snapshot of every row of this stack for the diagnostic log. */
+    snapshotStack(activity: string, desktop: string): StackSnapshot {
+        const rows = Array.from(this.strips.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([index, strip]) => strip.snapshotRow(index, index === this.activeStripIndex));
+        return { activity, desktop, activeRow: this.activeStripIndex, rows };
     }
 
     /** The currently active strip's permanent index — what `strip-identity.ts`'s

@@ -30,6 +30,7 @@ interface FakeStripStack {
     setFocusedColumnWidth: ReturnType<typeof vi.fn>;
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
+    snapshotStack: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -40,6 +41,12 @@ function fakeStripStack(): FakeStripStack {
     const setFocusedColumnWidth = vi.fn();
     const alignFocusedColumn = vi.fn();
     const updateArea = vi.fn();
+    const snapshotStack = vi.fn((activity: string, desktop: string) => ({
+        activity,
+        desktop,
+        activeRow: 0,
+        rows: [],
+    }));
     const stack = {
         addWindow,
         removeWindow,
@@ -48,6 +55,7 @@ function fakeStripStack(): FakeStripStack {
         setFocusedColumnWidth,
         alignFocusedColumn,
         updateArea,
+        snapshotStack,
     } as unknown as StripStack;
     return {
         stack,
@@ -58,6 +66,7 @@ function fakeStripStack(): FakeStripStack {
         setFocusedColumnWidth,
         alignFocusedColumn,
         updateArea,
+        snapshotStack,
     };
 }
 
@@ -84,6 +93,19 @@ function makeManager(activity = 'a', desktop = 'd1') {
 }
 
 describe('StripManager', () => {
+    it('snapshotStacks returns one stack per key, split into activity and desktop and sorted by key', () => {
+        const { manager } = makeManager();
+        manager.addTo('b', 'd1', fakeWin('w1'));
+        manager.addTo('a', 'd2', fakeWin('w2'));
+
+        const snapshots = manager.snapshotStacks();
+
+        expect(snapshots.map((s) => [s.activity, s.desktop])).toEqual([
+            ['a', 'd2'],
+            ['b', 'd1'],
+        ]);
+    });
+
     it('routes windows for different (activity, desktop) to separate strip stacks', () => {
         const { manager, created } = makeManager();
         const w1 = fakeWin('w1');

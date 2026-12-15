@@ -6,6 +6,7 @@
 import type { EdgeDirection, Rect } from '../core/coordinates';
 import type { WindowRuleOverrides } from '../core/window-rules';
 import type { Settings } from '../config/settings';
+import type { StackSnapshot } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
@@ -60,6 +61,16 @@ export class StripManager {
 
     keyOf(activity: string, desktop: string): string {
         return `${activity}|${desktop}`;
+    }
+
+    /** Read-only REQ-7 snapshot of every stack (sorted by key) for the diagnostic log. */
+    snapshotStacks(): StackSnapshot[] {
+        return Array.from(this.stacks.entries())
+            .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+            .map(([key, stack]) => {
+                const split = key.indexOf('|');
+                return stack.snapshotStack(key.slice(0, split), key.slice(split + 1));
+            });
     }
 
     stripStackFor(activity: string, desktop: string): StripStack {

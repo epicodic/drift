@@ -79,6 +79,7 @@ interface FakeStrip {
     increaseWindowHeight: ReturnType<typeof vi.fn>;
     decreaseWindowHeight: ReturnType<typeof vi.fn>;
     minimapSnapshot: ReturnType<typeof vi.fn>;
+    snapshotRow: ReturnType<typeof vi.fn>;
     detachFocusedColumn: ReturnType<typeof vi.fn>;
     detachFocusedTile: ReturnType<typeof vi.fn>;
     isEmpty: ReturnType<typeof vi.fn>;
@@ -123,6 +124,7 @@ function fakeStrip(): FakeStrip {
             viewport: { offset: 0, width: AREA.width, contentLeft: 0, contentWidth: 0 },
             gridHeight: AREA.height,
         })),
+        snapshotRow: vi.fn((index: number, active: boolean) => ({ index, active })),
         detachFocusedColumn: vi.fn(() => []),
         detachFocusedTile: vi.fn(() => null),
         isEmpty: vi.fn(() => true),
@@ -178,6 +180,20 @@ function makeStack(
 }
 
 describe('StripStack', () => {
+    it('snapshotStack lists rows sorted by index and marks only the active row', () => {
+        const { stack, created } = makeStack();
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+
+        const snapshot = stack.snapshotStack('act', 'desk');
+
+        expect(snapshot.activity).toBe('act');
+        expect(snapshot.desktop).toBe('desk');
+        expect(snapshot.activeRow).toBe(stack.activeIndex());
+        expect(snapshot.rows.map((row) => row.index)).toEqual([0, 1]);
+        expect(snapshot.rows.map((row) => row.active)).toEqual([false, true]);
+    });
+
     it('creates strip 0 eagerly', () => {
         const { created } = makeStack();
         expect(created).toHaveLength(1);
