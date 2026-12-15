@@ -423,7 +423,8 @@ describe('boundary logging of window signals', () => {
         new WindowAdapter(window).onFrameGeometryChanged((old) => events.push(`handler:${old.width}`));
         signals.frameGeometryChanged.fire({ x: 0, y: 0, width: 200, height: 400 });
         expect(events).toEqual([
-            `log:signal frameGeometryChanged ${ID} old=0,0,200,400 new=10,20,300,400 move=true resize=false fullScreen=false`,
+            `log:signal frameGeometryChanged ${ID} old=0,0,200,400 new=10,20,300,400 ` +
+                'move=true resize=false fullScreen=false',
             'handler:200',
         ]);
     });

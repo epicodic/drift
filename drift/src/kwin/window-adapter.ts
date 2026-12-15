@@ -5,7 +5,7 @@
 
 import { Rect } from '../core/coordinates';
 import { debug, isLogEnabled } from '../debug';
-import { formatWindow, windowFields } from '../debug/log-format';
+import { formatWindow, readOr, windowFields } from '../debug/log-format';
 import { logCall, logSignal } from './boundary-log';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
@@ -239,7 +239,7 @@ export class WindowAdapter {
                 logSignal('transientChanged', this, () => windowFields('transientFor', this.transientFor()));
             });
             this.window.outputChanged.connect(() => {
-                logSignal('outputChanged', this, () => ({ output: this.output().name }));
+                logSignal('outputChanged', this, () => ({ output: readOr(() => this.output().name) }));
             });
         } catch (error) {
             debug(`logging-only connections failed ${formatWindow(this)} error=${String(error)}`);

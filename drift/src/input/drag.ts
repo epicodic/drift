@@ -335,7 +335,9 @@ export function registerDragReorder(
         }
         const location = currentLocation();
         if (location === null) {
-            debug(`drag tick: currentLocation() is null (window not in registry) ${formatWindow(win)}`);
+            if (isLogEnabled()) {
+                debug(`drag tick: currentLocation() is null (window not in registry) ${formatWindow(win)}`);
+            }
             return;
         }
 
@@ -412,7 +414,8 @@ export function registerDragReorder(
             );
             if (reorderIndex !== homeIndex) {
                 debug(
-                    `drag tick: reorder triggered col${location.columnId} idx${homeIndex}->${reorderIndex} ${formatWindow(win)}`,
+                    `drag tick: reorder triggered col${location.columnId} idx${homeIndex}->${reorderIndex} ` +
+                        formatWindow(win),
                 );
                 armedStackColumnId = null;
                 armedStackTarget = null;
@@ -491,7 +494,8 @@ export function registerDragReorder(
             tickInner();
         } catch (error) {
             debug(
-                `drag tick ERROR: ${formatWindow(win)} ${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
+                `drag tick ERROR: ${formatWindow(win)} ` +
+                    `${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
             );
         }
     }
@@ -562,7 +566,8 @@ export function registerDragReorder(
             finishedInner();
         } catch (error) {
             debug(
-                `drag finished ERROR: ${formatWindow(win)} ${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
+                `drag finished ERROR: ${formatWindow(win)} ` +
+                    `${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
             );
             dragging = false;
             stackDwell.stop();

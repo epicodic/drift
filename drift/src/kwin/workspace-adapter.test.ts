@@ -122,6 +122,17 @@ describe('WorkspaceAdapter boundary logging of signals', () => {
         ]);
     });
 
+    it('still logs windowAdded identity and runs the handler when a field is unreadable', () => {
+        const workspace = stubWorkspace();
+        new WorkspaceAdapter().onWindowAdded((win: WindowAdapter) => events.push(`handler:${win.id}`));
+        workspace.windowAdded.fire(rawWindow('w1', { output: null }));
+        expect(events).toEqual([
+            'log:signal windowAdded win=w1 class=konsole title="title w1" transientFor=none output=? ' +
+                'desktops=[d1] activities=[act-1] geom=1,2,3,4',
+            'handler:w1',
+        ]);
+    });
+
     it('logs windowRemoved and windowActivated, including activation of no window', () => {
         const workspace = stubWorkspace();
         const adapter = new WorkspaceAdapter();

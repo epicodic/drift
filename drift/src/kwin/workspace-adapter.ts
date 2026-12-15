@@ -4,7 +4,7 @@
 // Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { combineInsets, insetOf, Rect, shrinkRect } from '../core/coordinates';
-import { windowFields } from '../debug/log-format';
+import { readOr, windowFields } from '../debug/log-format';
 import { logCall, logSignal } from './boundary-log';
 import { WindowAdapter } from './window-adapter';
 
@@ -155,10 +155,10 @@ export class WorkspaceAdapter {
 
 function windowAddedFields(win: WindowAdapter): Record<string, unknown> {
     const fields = windowFields('transientFor', win.transientFor());
-    fields.output = win.output().name;
-    fields.desktops = win.desktops().map((desktop) => desktop.id);
-    fields.activities = win.activities();
-    fields.geom = win.frameGeometry();
+    fields.output = readOr(() => win.output().name);
+    fields.desktops = readOr(() => win.desktops().map((desktop) => desktop.id));
+    fields.activities = readOr(() => win.activities());
+    fields.geom = readOr(() => win.frameGeometry());
     return fields;
 }
 

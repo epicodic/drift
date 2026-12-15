@@ -82,9 +82,12 @@ export function onWindowGeometryChanged(win: WindowAdapter, oldReal: Rect, deps:
         // interactive-resize geometry change.
         if (isLogEnabled()) {
             debug(
-                `onWindowGeometryChanged: height-resize ${formatWindow(win)} col=${location.columnId}/tile${location.tileId} ` +
-                    `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
-                    `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
+                `onWindowGeometryChanged: height-resize ${formatWindow(win)} ` +
+                    `col=${location.columnId}/tile${location.tileId} ` +
+                    `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},` +
+                    `${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
+                    `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},` +
+                    `${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
             );
         }
         const resized = deps.resizeTile(location.columnId, location.tileId, Math.round(newReal.height), edge);
@@ -120,8 +123,10 @@ export function onWindowGeometryChanged(win: WindowAdapter, oldReal: Rect, deps:
     if (isLogEnabled()) {
         debug(
             `onWindowGeometryChanged: programmatic-jump ${formatWindow(win)} col=${columnId} ` +
-                `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
-                `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
+                `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},` +
+                `${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
+                `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},` +
+                `${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
         );
     }
     deps.resizeColumn(columnId, Math.round(newReal.width), 'right');

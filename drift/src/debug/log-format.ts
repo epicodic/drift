@@ -13,7 +13,7 @@ export interface WindowIdentity {
 const UNREADABLE = '?';
 
 // Reading a property of a deleted KWin window may throw; one unreadable field must not lose the entry.
-function readOr(read: () => string): string {
+export function readOr<T>(read: () => T): T | typeof UNREADABLE {
     try {
         return read();
     } catch (error) {
