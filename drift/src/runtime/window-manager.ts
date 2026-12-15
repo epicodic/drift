@@ -18,6 +18,8 @@ import {
     type WindowRule,
     type WindowRuleOverrides,
 } from '../core/window-rules';
+import { createMemoryWindowMarks } from '../core/window-marks';
+import type { WindowMarks } from '../core/window-marks';
 import { debug } from '../debug';
 import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
@@ -36,6 +38,7 @@ export class WindowManager {
     constructor(
         private readonly stripManager: StripManager,
         private readonly settings: Settings,
+        private readonly marks: WindowMarks = createMemoryWindowMarks(),
     ) {
         const { rules, warnings } = parseWindowRules(settings.windowRules);
         this.windowRules = rules;
@@ -71,6 +74,8 @@ export class WindowManager {
     }
 
     removeWindow(win: WindowAdapter): void {
+        // A closed window loses both marks, whether or not Drift managed it (ADR-1).
+        this.marks.forgetWindow(win.id);
         const unsubscribe = this.unsubscribeByWindow.get(win.id);
         if (unsubscribe !== undefined) {
             unsubscribe();
@@ -118,6 +123,7 @@ export class WindowManager {
         }
         if (this.undocked.has(win.id)) {
             this.undocked.delete(win.id);
+            this.marks.remove(win.id, 'undocked');
             win.setKeepAbove(false);
             this.place(win);
             return;
@@ -127,6 +133,8 @@ export class WindowManager {
         }
         this.stripManager.remove(win);
         this.undock(win);
+        // Only the user's undock is remembered; rule floats are re-applied from the rule at every start (REQ-8).
+        this.marks.add(win.id, 'undocked');
     }
 
     private place(win: WindowAdapter): void {
