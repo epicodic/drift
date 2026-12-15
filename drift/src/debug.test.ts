@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISCARDING_LOG_SINK, debug, formatLogEntry, isLogEnabled, startLog } from './debug';
 import type { LogEntry, LogSink } from './debug';
 
@@ -38,6 +38,17 @@ describe('log channel', () => {
         startEnabled(sink);
         expect(entries).toEqual([{ sequence: 1, time: T0, message: 'Drift 1.2.3 started' }]);
         expect(isLogEnabled()).toBe(true);
+    });
+
+    it('stamps entries with Date.now() when no clock is given', () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(T0 + 7);
+        try {
+            const { sink, entries } = recordingSink();
+            startLog({ enabled: true, version: '1.2.3', sink });
+            expect(entries[0]?.time).toBe(T0 + 7);
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     it('keeps order within one millisecond with increasing sequence numbers', () => {

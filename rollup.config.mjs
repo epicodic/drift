@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import typescript from '@rollup/plugin-typescript';
 
-const DRIFT_VERSION = JSON.parse(readFileSync('drift/metadata.json', 'utf8')).KPlugin.Version;
+const DRIFT_VERSION = JSON.parse(readFileSync(new URL('./drift/metadata.json', import.meta.url), 'utf8')).KPlugin
+    .Version;
 
 // A fresh plugin instance per build target — @rollup/plugin-typescript keeps internal
 // program state that must not be shared across the multiple inputs built from this one
