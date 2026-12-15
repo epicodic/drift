@@ -11,6 +11,7 @@ import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
 import { NOOP_PULL_INDICATOR, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
+import type { SnapshotLogger } from './state-snapshot';
 import { StripStack } from './strip-stack';
 import { TransientLinks } from './transient-links';
 
@@ -22,6 +23,7 @@ export type StripStackFactory = (
     transientLinks: TransientLinks,
     onActiveIndexChanged: (index: number, direction: EdgeDirection) => void,
     pullIndicator: PullIndicatorOverlay,
+    onSnapshot: SnapshotLogger,
 ) => StripStack;
 
 export class StripManager {
@@ -43,6 +45,7 @@ export class StripManager {
             transientLinks,
             onActiveIndexChanged,
             pullIndicator,
+            onSnapshot,
         ) =>
             new StripStack(
                 area,
@@ -53,10 +56,12 @@ export class StripManager {
                 transientLinks,
                 onActiveIndexChanged,
                 pullIndicator,
+                onSnapshot,
             ),
         private readonly transientLinks: TransientLinks = new TransientLinks(),
         private readonly onActiveIndexChanged: (index: number, direction: EdgeDirection) => void = () => {},
         private readonly pullIndicator: PullIndicatorOverlay = NOOP_PULL_INDICATOR,
+        private readonly onSnapshot: SnapshotLogger = () => {},
     ) {}
 
     keyOf(activity: string, desktop: string): string {
@@ -184,6 +189,7 @@ export class StripManager {
                 this.transientLinks,
                 this.onActiveIndexChanged,
                 this.pullIndicator,
+                this.onSnapshot,
             );
             this.stacks.set(key, stack);
         }

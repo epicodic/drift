@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { EdgeDirection, Rect } from '../core/coordinates';
+import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { stripHue, stripLabel } from '../ui/strip-identity';
@@ -163,6 +164,7 @@ function fakeWin(id: string, rect: Rect = { x: 0, y: 0, width: 400, height: 1000
 function makeStack(
     settingsOverride: Partial<typeof SETTINGS> = {},
     onActiveIndexChanged?: (index: number, direction: EdgeDirection) => void,
+    onSnapshot?: (trigger: SnapshotTrigger) => void,
 ) {
     const { factory, created } = recordingFactory();
     const timer = fakeTimer();
@@ -175,9 +177,86 @@ function makeStack(
         factory,
         undefined,
         onActiveIndexChanged,
+        undefined,
+        onSnapshot,
     );
     return { stack, created, timer, workspaceAdapter };
 }
+
+describe('StripStack snapshot triggers', () => {
+    function recordingStack() {
+        const calls: { trigger: SnapshotTrigger; active: number; addedToRow1: number }[] = [];
+        const made = makeStack({}, undefined, (trigger) =>
+            calls.push({
+                trigger,
+                active: made.stack.activeIndex(),
+                addedToRow1: made.created[1]?.addWindow.mock.calls.length ?? 0,
+            }),
+        );
+        return { ...made, calls };
+    }
+
+    it('stripDown records row-switch-before then row-switch-after around the index change', () => {
+        const { stack, calls } = recordingStack();
+
+        stack.stripDown();
+
+        expect(calls.map((c) => [c.trigger, c.active])).toEqual([
+            ['row-switch-before', 0],
+            ['row-switch-after', 1],
+        ]);
+    });
+
+    it('records a before/after pair for every index change and nothing in between', () => {
+        const { stack, calls } = recordingStack();
+
+        stack.stripDown();
+        stack.stripUp();
+
+        expect(calls.map((c) => [c.trigger, c.active])).toEqual([
+            ['row-switch-before', 0],
+            ['row-switch-after', 1],
+            ['row-switch-before', 1],
+            ['row-switch-after', 0],
+        ]);
+    });
+
+    it('records nothing for a move with nothing to move', () => {
+        const { stack, calls } = recordingStack();
+
+        stack.moveWindowToStripBelow();
+
+        expect(calls).toEqual([]);
+    });
+
+    it('moveWindowToStripBelow records after only once the window has been added to the new row', () => {
+        const { stack, created, calls } = recordingStack();
+        created[0].detachFocusedTile.mockReturnValue(fakeWin('w1'));
+
+        stack.moveWindowToStripBelow();
+
+        expect(calls).toEqual([
+            { trigger: 'row-switch-before', active: 0, addedToRow1: 0 },
+            { trigger: 'row-switch-after', active: 1, addedToRow1: 1 },
+        ]);
+    });
+
+    it('records drag-start and drag-end from the drag hooks, but not drag-end on removeWindow', () => {
+        const { stack, created, calls } = recordingStack();
+        const win = fakeWin('w1');
+        stack.addWindow(win);
+        const hooks = capturedStripDragHooks(created[0]);
+
+        hooks.onDragStarted?.(win);
+        hooks.onDragFinished?.();
+        expect(calls.map((c) => c.trigger)).toEqual(['drag-start', 'drag-end']);
+
+        calls.length = 0;
+        hooks.onDragStarted?.(win);
+        stack.removeWindow(win);
+        expect(calls.map((c) => c.trigger)).toEqual(['drag-start']);
+    });
+});
 
 describe('StripStack', () => {
     it('snapshotStack lists rows sorted by index and marks only the active row', () => {

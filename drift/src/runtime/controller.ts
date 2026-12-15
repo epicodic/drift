@@ -14,6 +14,7 @@ import { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { ANIMATION_TICK_MS } from '../viewport/shared-ticker';
 import { registerShortcuts } from '../input/shortcuts';
 import { stripHue, stripLabel } from '../ui/strip-identity';
+import { logStateSnapshot } from './state-snapshot';
 import type { StripStack } from './strip-stack';
 import { StripManager } from './strip-manager';
 import { TransientLinks } from './transient-links';
@@ -96,6 +97,7 @@ export class Controller {
                     direction,
                 ),
             this.pullIndicatorOverlay,
+            (trigger) => logStateSnapshot(trigger, this.stripManager, this.workspaceAdapter),
         );
         this.windowManager = new WindowManager(this.stripManager, settings);
         this.areaRecheckTimer = createQmlTimer(root);
@@ -143,6 +145,7 @@ export class Controller {
         });
         this.areaRecheckTimer.start(WORKING_AREA_RECHECK_MS, () => this.recheckWorkingArea());
         void this.scriptUiDirUrl; // only used by the disabled conflict check above
+        logStateSnapshot('start', this.stripManager, this.workspaceAdapter);
         console.log('Drift: initialized');
     }
 
