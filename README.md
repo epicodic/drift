@@ -150,6 +150,14 @@ KWin only (re)loads a script's QML/JS on a full restart or a fresh login — see
 |---|---|
 | `Meta+Space` | Toggle the active window between docked (tiled) and floating (undock/redock) |
 
+### Diagnostic log
+
+Drift can record a log of its events and its calls into KWin.
+Turn it on under Configure... → **Debug** → "Record a diagnostic log"; it is off by default and takes effect after Drift restarts.
+The log contains full window titles, which can be sensitive.
+Print it with `~/.local/share/kwin/scripts/drift/contents/bin/export-log.py > drift.log`.
+Location, size, cost and deletion are described in [docs/features.md](docs/features.md#diagnostic-log).
+
 Every shortcut, plus the horizontal/vertical gaps, margins, default width, animation timing, and minimap/focus-flash behavior, is configurable from the script's **Configure...** dialog in System Settings.
 
 ## How it works
