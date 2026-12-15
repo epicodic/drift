@@ -87,9 +87,9 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 
 | Module | Purpose |
 |---|---|
-| [`drift/src/core/`](../drift/src/core) | Pure, KWin-free layout model: `Grid`, `Column`, the coordinate math in `coordinates.ts`, and the adoption inference in `adoption.ts` (rows, columns and stacks of already-open windows from their geometry). Fully unit-tested. |
+| [`drift/src/core/`](../drift/src/core) | Pure, KWin-free layout model: `Grid`, `Column`, the coordinate math in `coordinates.ts`, the adoption inference in `adoption.ts` (rows, columns and stacks of already-open windows from their geometry), and `window-marks.ts` (the mark set Drift remembers: `skipTaskbar`, `undocked`). Fully unit-tested. |
 | [`drift/src/viewport/`](../drift/src/viewport) | Pure "camera" (`Viewport`) and the timer-driven scroll animation (`Animator`), plus `AxisMotion` (per-column x / per-tile y-height position smoothing) and `SharedTicker` (lets both share one real `Timer`). Fully unit-tested. |
-| [`drift/src/kwin/`](../drift/src/kwin) | The only code that touches the live KWin API: `WindowAdapter` (incl. `setKeepAbove`/`setSkipTaskbar`), `WorkspaceAdapter`, `GeometrySync`, `createQmlTimer`, `createLogSink` (`log-sink.ts`, glue that builds a QML `LocalStorage` helper), `MinimapOverlay`, and `FocusFlashOverlay` (the on-screen overlays). With logging on, the window and workspace adapters log at the KWin boundary through `boundary-log.ts`: `logCall` before every state-changing KWin call (`setFrameGeometry`, `activate`, ...) and `logSignal` before every handled KWin signal reaches Drift; with logging off both return after one boolean check. Thin by design; only `toRealRect`/`toVirtualX`, `GeometrySync`'s echo tracking, `boundary-log.ts` and the KWin-free `log-store-sink.ts` are unit-tested. |
+| [`drift/src/kwin/`](../drift/src/kwin) | The only code that touches the live KWin API: `WindowAdapter` (incl. `setKeepAbove`/`setSkipTaskbar`), `WorkspaceAdapter`, `GeometrySync`, `createQmlTimer`, `createLogSink` (`log-sink.ts`) and `createWindowMarks` (`mark-store.ts`), both opening their database through the shared QML `LocalStorage` glue in `local-storage.ts`, `MinimapOverlay`, and `FocusFlashOverlay` (the on-screen overlays). With logging on, the window and workspace adapters log at the KWin boundary through `boundary-log.ts`: `logCall` before every state-changing KWin call (`setFrameGeometry`, `activate`, ...) and `logSignal` before every handled KWin signal reaches Drift; with logging off both return after one boolean check. Thin by design; only `toRealRect`/`toVirtualX`, `GeometrySync`'s echo tracking, `boundary-log.ts` and the KWin-free `log-store-sink.ts` and `mark-store.ts` are unit-tested. |
 | [`drift/src/ui/`](../drift/src/ui) | Pure, KWin-free view-model builders consumed by the `kwin/` overlays: `buildMinimapSnapshot` (minimap.ts) and `flashOpacity` (focus-flash.ts). Fully unit-tested, mirroring `drift/src/debug/`'s role. |
 | [`drift/src/input/`](../drift/src/input) | Wires KWin interaction events (drag lifecycle, global shortcuts) to `core`/`viewport` calls, including drag-reorder (`drag.ts`) and drag-to-stack's hover resolution (`drag-hover.ts`). |
 | [`drift/src/config/`](../drift/src/config) | Settings defaults and `kwinrc` config loading. |
@@ -101,6 +101,13 @@ See [`docs/agents/specs/2026-09-01-row-navigation-design.md`](agents/specs/2026-
 Design principle: `core/` and `viewport/` never import from `kwin/`.
 All KWin API access is isolated to `kwin/`, so the layout and animation logic can be unit-tested without a running compositor.
 The `runtime/` layer is where the whole application is composed: it draws on the `kwin/` adapters and the `input/` bindings, which `core/` and `viewport/` never do.
+
+Drift remembers the window properties it sets that outlive it.
+`StripStack` records `skipTaskbar` on the windows of a row it parks and clears it on the row it shows, and `WindowManager` records `undocked` when the user undocks a window and clears it on redock.
+A window's marks are dropped when it closes; windows floated by a rule are not marked.
+`kwin/mark-store.ts` keeps the marks in memory and writes each effective change to the LocalStorage database `drift-marks`, separate from the diagnostic log; a row switch writes in one transaction.
+If the database cannot be opened or read, Drift starts with no marks and keeps them in memory only; failed writes are logged and retried, and after three failures in a row the store stops writing for the session.
+Window ids are the string form of KWin's `internalId` (`WindowAdapter.id`).
 
 ## Data Flow
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../config/settings';
+import { createMemoryWindowMarks } from '../core/window-marks';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { StripManager } from './strip-manager';
 import { WindowManager } from './window-manager';
@@ -541,5 +542,62 @@ describe('WindowManager — window rules', () => {
         new WindowManager(sm.manager, settings);
 
         expect(debug).toHaveBeenCalledWith(expect.stringContaining('invalid JSON'));
+    });
+});
+
+describe('WindowManager undock marks', () => {
+    it('marks a window the user undocks and unmarks it on redock', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const wm = new WindowManager(sm.manager, fakeSettings(), marks);
+        const { win } = fakeWin('w1');
+        wm.addWindow(win);
+
+        wm.toggleFloating(win);
+        expect(marks.has('w1', 'undocked')).toBe(true);
+
+        wm.toggleFloating(win);
+        expect(marks.has('w1', 'undocked')).toBe(false);
+    });
+
+    it('marks the undock even when undockKeepAbove is off', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const wm = new WindowManager(sm.manager, fakeSettings(false), marks);
+        const { win } = fakeWin('w1');
+        wm.addWindow(win);
+
+        wm.toggleFloating(win);
+
+        expect(marks.has('w1', 'undocked')).toBe(true);
+    });
+
+    it('does not mark a window floated by a rule', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"floaty","float":true}]'), marks);
+        const { win } = fakeWin('w1', { resourceClass: 'floaty' });
+
+        wm.addWindow(win);
+
+        expect(marks.has('w1', 'undocked')).toBe(false);
+    });
+
+    it('forgets both marks when a window closes, managed or not', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const wm = new WindowManager(sm.manager, fakeSettings(), marks);
+        const managed = fakeWin('w1').win;
+        wm.addWindow(managed);
+        marks.add('w1', 'skipTaskbar');
+        marks.add('w1', 'undocked');
+        marks.add('w2', 'skipTaskbar');
+
+        wm.removeWindow(managed);
+        wm.removeWindow(fakeWin('w2', { tileable: false }).win);
+
+        expect(marks.has('w1', 'skipTaskbar')).toBe(false);
+        expect(marks.has('w1', 'undocked')).toBe(false);
+        expect(marks.has('w2', 'skipTaskbar')).toBe(false);
     });
 });

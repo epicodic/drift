@@ -4,6 +4,8 @@
 // created lazily and pruned when their activity or desktop disappears.
 
 import type { EdgeDirection, Rect } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
+import type { WindowMarks } from '../core/window-marks';
 import type { WindowRuleOverrides } from '../core/window-rules';
 import type { Settings } from '../config/settings';
 import type { StackSnapshot } from '../debug/snapshot';
@@ -24,6 +26,7 @@ export type StripStackFactory = (
     onActiveIndexChanged: (index: number, direction: EdgeDirection) => void,
     pullIndicator: PullIndicatorOverlay,
     onSnapshot: SnapshotLogger,
+    marks: WindowMarks,
 ) => StripStack;
 
 export class StripManager {
@@ -46,6 +49,7 @@ export class StripManager {
             onActiveIndexChanged,
             pullIndicator,
             onSnapshot,
+            marks,
         ) =>
             new StripStack(
                 area,
@@ -57,11 +61,13 @@ export class StripManager {
                 onActiveIndexChanged,
                 pullIndicator,
                 onSnapshot,
+                marks,
             ),
         private readonly transientLinks: TransientLinks = new TransientLinks(),
         private readonly onActiveIndexChanged: (index: number, direction: EdgeDirection) => void = () => {},
         private readonly pullIndicator: PullIndicatorOverlay = NOOP_PULL_INDICATOR,
         private readonly onSnapshot: SnapshotLogger = () => {},
+        private readonly marks: WindowMarks = createMemoryWindowMarks(),
     ) {}
 
     keyOf(activity: string, desktop: string): string {
@@ -201,6 +207,7 @@ export class StripManager {
                 this.onActiveIndexChanged,
                 this.pullIndicator,
                 this.onSnapshot,
+                this.marks,
             );
             this.stacks.set(key, stack);
         }

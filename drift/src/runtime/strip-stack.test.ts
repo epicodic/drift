@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../config/settings';
 import type { EdgeDirection, Rect } from '../core/coordinates';
+import { createMemoryWindowMarks } from '../core/window-marks';
+import type { WindowMarks } from '../core/window-marks';
 import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
@@ -85,6 +87,7 @@ interface FakeStrip {
     detachFocusedTile: ReturnType<typeof vi.fn>;
     isEmpty: ReturnType<typeof vi.fn>;
     setSkipTaskbar: ReturnType<typeof vi.fn>;
+    windowIds: ReturnType<typeof vi.fn>;
     setFocusedColumnWidth: ReturnType<typeof vi.fn>;
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
@@ -130,6 +133,7 @@ function fakeStrip(): FakeStrip {
         detachFocusedTile: vi.fn(() => null),
         isEmpty: vi.fn(() => true),
         setSkipTaskbar: vi.fn(),
+        windowIds: vi.fn((): string[] => []),
         setFocusedColumnWidth: vi.fn(),
         alignFocusedColumn: vi.fn(),
         updateArea: vi.fn(),
@@ -165,6 +169,7 @@ function makeStack(
     settingsOverride: Partial<typeof SETTINGS> = {},
     onActiveIndexChanged?: (index: number, direction: EdgeDirection) => void,
     onSnapshot?: (trigger: SnapshotTrigger) => void,
+    marks?: WindowMarks,
 ) {
     const { factory, created } = recordingFactory();
     const timer = fakeTimer();
@@ -179,9 +184,78 @@ function makeStack(
         onActiveIndexChanged,
         undefined,
         onSnapshot,
+        marks,
     );
     return { stack, created, timer, workspaceAdapter };
 }
+
+/** Real in-memory marks that also log the mark calls in order, batch boundaries included. */
+function trackedMarks(): { marks: WindowMarks; log: string[] } {
+    const inner = createMemoryWindowMarks();
+    const log: string[] = [];
+    const marks: WindowMarks = {
+        ...inner,
+        add: (id, mark) => {
+            log.push(`add ${id} ${mark}`);
+            inner.add(id, mark);
+        },
+        remove: (id, mark) => {
+            log.push(`remove ${id} ${mark}`);
+            inner.remove(id, mark);
+        },
+        batch: (run) => {
+            log.push('batch');
+            inner.batch(run);
+            log.push('end');
+        },
+    };
+    return { marks, log };
+}
+
+describe('StripStack skipTaskbar marks', () => {
+    it('marks the old row and unmarks the new row of a switch in one batch', () => {
+        const { marks, log } = trackedMarks();
+        marks.add('c', 'skipTaskbar');
+        const { stack, created } = makeStack({}, undefined, undefined, marks);
+        // Both rows hold windows, so leaving either one won't prune it.
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown(); // creates row 1 inside the switch
+        created[1].isEmpty.mockReturnValue(false);
+        created[1].windowIds.mockReturnValue(['a', 'b']);
+        created[0].windowIds.mockReturnValue(['c']);
+        log.length = 0;
+
+        stack.stripUp(); // leaves row 1 ('a', 'b') and enters row 0 ('c')
+
+        expect(created[1].setSkipTaskbar).toHaveBeenLastCalledWith(true);
+        expect(created[0].setSkipTaskbar).toHaveBeenLastCalledWith(false);
+        expect(log).toEqual(['batch', 'add a skipTaskbar', 'add b skipTaskbar', 'remove c skipTaskbar', 'end']);
+        expect(marks.has('a', 'skipTaskbar')).toBe(true);
+        expect(marks.has('c', 'skipTaskbar')).toBe(false);
+    });
+
+    it('unmarks a window that enters the active row through addWindow', () => {
+        const { marks } = trackedMarks();
+        marks.add('a', 'skipTaskbar');
+        const { stack } = makeStack({}, undefined, undefined, marks);
+
+        stack.addWindow(fakeWin('a'));
+
+        expect(marks.has('a', 'skipTaskbar')).toBe(false);
+    });
+
+    it('records nothing when the target row is already active', () => {
+        const { marks, log } = trackedMarks();
+        const { stack } = makeStack({}, undefined, undefined, marks);
+        const win = fakeWin('a');
+        stack.addWindow(win);
+        log.length = 0;
+
+        stack.activateWindow(win); // same row: switchToStrip returns early
+
+        expect(log).toEqual([]);
+    });
+});
 
 describe('StripStack snapshot triggers', () => {
     function recordingStack() {

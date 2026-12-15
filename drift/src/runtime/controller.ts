@@ -5,6 +5,7 @@
 import type { Settings } from '../config/settings';
 import { rectsEqualRounded, type Rect } from '../core/coordinates';
 import { debug } from '../debug';
+import { createWindowMarks } from '../kwin/mark-store';
 import { createFocusFlashOverlay, type FocusFlashOverlay } from '../kwin/focus-flash-overlay';
 import { createMinimapOverlay, type MinimapOverlay } from '../kwin/minimap-overlay';
 import { createPullIndicatorOverlay, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
@@ -82,6 +83,7 @@ export class Controller {
             settings.pullIndicatorEnabled,
         );
         this.transientLinks = new TransientLinks();
+        const marks = createWindowMarks(root);
         this.stripManager = new StripManager(
             this.area,
             settings,
@@ -98,8 +100,9 @@ export class Controller {
                 ),
             this.pullIndicatorOverlay,
             (trigger) => logStateSnapshot(trigger, this.stripManager, this.workspaceAdapter),
+            marks,
         );
-        this.windowManager = new WindowManager(this.stripManager, settings);
+        this.windowManager = new WindowManager(this.stripManager, settings, marks);
         this.areaRecheckTimer = createQmlTimer(root);
     }
 

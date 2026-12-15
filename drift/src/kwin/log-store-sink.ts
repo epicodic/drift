@@ -4,27 +4,17 @@
 
 import { DISCARDING_LOG_SINK, formatLogEntry } from '../debug';
 import type { LogEntry, LogSink } from '../debug';
-
-/** One result row of Qt's `executeSql`, keyed by column name. */
-export type SqlRow = Readonly<Record<string, unknown>>;
-
-export interface SqlRows {
-    readonly length: number;
-    item(index: number): SqlRow;
-}
-
-export interface SqlResult {
-    readonly rows: SqlRows;
-}
-
-export interface SqlTransaction {
-    executeSql(sql: string, args?: readonly unknown[]): SqlResult;
-}
-
-/** The part of Qt's LocalStorage database the sink uses: commits when the callback returns, rolls back and rethrows when it throws. */
-export interface SqlDatabase {
-    transaction(callback: (tx: SqlTransaction) => void): void;
-}
+import {
+    BUSY_TIMEOUT_MS,
+    MAX_CONSECUTIVE_FAILURES,
+    PRAGMA_SET_BUSY_TIMEOUT,
+    PRAGMA_SET_SYNC_NORMAL,
+    PRAGMA_SET_WAL,
+    SQL_BEGIN,
+    SQL_COMMIT,
+    applySetting,
+} from './local-storage';
+import type { SqlDatabase, SqlResult } from './local-storage';
 
 /** Outcome of the write settings, read back after setting them (DEC-7, DEC-9). */
 export interface StoreSetup {
@@ -43,12 +33,8 @@ export interface StoreSinkOptions {
 
 export const LOG_DATABASE_NAME = 'drift-log';
 export const LOG_SIZE_LIMIT_BYTES = 10000000;
-export const BUSY_TIMEOUT_MS = 100;
-export const MAX_CONSECUTIVE_FAILURES = 3;
 export const PRUNE_PAGE_ROWS = 256;
 
-export const SQL_COMMIT = 'COMMIT';
-export const SQL_BEGIN = 'BEGIN';
 export const SQL_CREATE_TABLE =
     'CREATE TABLE IF NOT EXISTS log(' +
     'seq INTEGER PRIMARY KEY AUTOINCREMENT, bytes INTEGER NOT NULL, line TEXT NOT NULL)';
@@ -56,9 +42,6 @@ export const SQL_INSERT = 'INSERT INTO log(bytes, line) VALUES (?, ?)';
 export const SQL_TOTAL_BYTES = 'SELECT COALESCE(SUM(bytes), 0) AS total FROM log';
 export const SQL_OLDEST_PAGE = 'SELECT seq, bytes FROM log WHERE seq > ? ORDER BY seq LIMIT ?';
 export const SQL_DELETE_THROUGH = 'DELETE FROM log WHERE seq <= ?';
-export const PRAGMA_SET_BUSY_TIMEOUT = `PRAGMA busy_timeout=${BUSY_TIMEOUT_MS}`;
-export const PRAGMA_SET_WAL = 'PRAGMA journal_mode=WAL';
-export const PRAGMA_SET_SYNC_NORMAL = 'PRAGMA synchronous=NORMAL';
 export const PRAGMA_GET_JOURNAL_MODE = 'PRAGMA journal_mode';
 export const PRAGMA_GET_SYNCHRONOUS = 'PRAGMA synchronous';
 export const PRAGMA_GET_BUSY_TIMEOUT = 'PRAGMA busy_timeout';
@@ -210,28 +193,6 @@ function pruneOldest(db: SqlDatabase, total: number, limit: number): number {
         }
     });
     return freed >= excess ? total - freed : readTotal(db);
-}
-
-/** Runs a pragma that SQLite refuses inside a transaction, by ending and reopening Qt's transaction (A1 Q3). */
-function applySetting(db: SqlDatabase, pragma: string): void {
-    try {
-        db.transaction((tx) => {
-            tx.executeSql(SQL_COMMIT);
-            finishStatement(tx.executeSql(pragma));
-            tx.executeSql(SQL_BEGIN);
-        });
-    } catch (error) {
-        // Fallback: keep the database's own settings, silently (DEC-7, REQ-12).
-        void error;
-    }
-}
-
-/**
- * Reads the result to its end, which ends the statement in Qt. An unread `PRAGMA journal_mode=WAL` stays in progress
- * with its write open: every later commit then fails, and Qt's own commit at the end of a transaction fails silently.
- */
-function finishStatement(sqlResult: SqlResult): void {
-    void sqlResult.rows.length;
 }
 
 /** Whether an explicit `COMMIT` succeeds; unlike Qt's own commit, it throws while a statement is still in progress. */

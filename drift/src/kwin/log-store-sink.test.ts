@@ -3,15 +3,18 @@ import { DISCARDING_LOG_SINK, formatLogEntry } from '../debug';
 import type { LogEntry } from '../debug';
 import {
     BUSY_TIMEOUT_MS,
-    PRAGMA_GET_BUSY_TIMEOUT,
-    PRAGMA_GET_JOURNAL_MODE,
-    PRAGMA_GET_SYNCHRONOUS,
     PRAGMA_SET_BUSY_TIMEOUT,
     PRAGMA_SET_SYNC_NORMAL,
     PRAGMA_SET_WAL,
-    PRUNE_PAGE_ROWS,
     SQL_BEGIN,
     SQL_COMMIT,
+} from './local-storage';
+import type { SqlDatabase, SqlResult, SqlRow, SqlTransaction } from './local-storage';
+import {
+    PRAGMA_GET_BUSY_TIMEOUT,
+    PRAGMA_GET_JOURNAL_MODE,
+    PRAGMA_GET_SYNCHRONOUS,
+    PRUNE_PAGE_ROWS,
     SQL_CREATE_TABLE,
     SQL_DELETE_THROUGH,
     SQL_INSERT,
@@ -20,7 +23,7 @@ import {
     createStoreSink,
     utf8ByteLength,
 } from './log-store-sink';
-import type { SqlDatabase, SqlResult, SqlRow, SqlTransaction, StoreSetup, StoreSinkOptions } from './log-store-sink';
+import type { StoreSetup, StoreSinkOptions } from './log-store-sink';
 
 const T0 = Date.UTC(2026, 11, 15, 10, 11, 12, 345);
 

@@ -68,6 +68,24 @@ function fakeSignal<Args extends unknown[] = []>(): FakeSignal<Args> {
     };
 }
 
+describe('WindowAdapter.id', () => {
+    it('returns the string form of the KWin internal id (a QUuid object at runtime)', () => {
+        const uuid = { toString: () => '{4e63961e-09c6-4027-8022-326899621721}' };
+        const adapter = new WindowAdapter(createWindow({ internalId: uuid }));
+
+        expect(adapter.id).toBe('{4e63961e-09c6-4027-8022-326899621721}');
+        expect(typeof adapter.id).toBe('string');
+    });
+
+    it('gives equal ids for two id wrapper objects with the same text', () => {
+        // KWin hands out a fresh QUuid wrapper on each read; equal text must give equal ids.
+        const first = createWindow({ internalId: { toString: () => '{b6611de8-0000-4000-8000-000000000001}' } });
+        const second = createWindow({ internalId: { toString: () => '{b6611de8-0000-4000-8000-000000000001}' } });
+
+        expect(new WindowAdapter(first).id).toBe(new WindowAdapter(second).id);
+    });
+});
+
 describe('WindowAdapter.isTileable', () => {
     it('rejects transient windows', () => {
         const window = createWindow({ transient: true });

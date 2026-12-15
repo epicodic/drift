@@ -14,8 +14,9 @@ import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
 export class WindowAdapter {
     constructor(private readonly window: Window) {}
 
+    /** The window's internal id as a primitive string, so `===`, `Map` and `Set` compare by value. */
     get id(): string {
-        return this.window.internalId;
+        return String(this.window.internalId);
     }
 
     get caption(): string {
