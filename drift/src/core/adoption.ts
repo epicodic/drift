@@ -70,15 +70,75 @@ function compareIds(a: string, b: string): number {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Orders a row's windows into columns, left to right. */
+interface ColumnDraft {
+    readonly left: number;
+    right: number;
+    readonly members: AdoptionWindow[];
+}
+
+/** True when two 1-D spans share positive length; touching edges do not overlap. */
+function spansOverlap(startA: number, lengthA: number, startB: number, lengthB: number): boolean {
+    return startA < startB + lengthB && startB < startA + lengthA;
+}
+
+function horizontalOverlap(draft: ColumnDraft, frame: Rect): number {
+    return Math.min(draft.right, frame.x + frame.width) - Math.max(draft.left, frame.x);
+}
+
+function canJoin(draft: ColumnDraft, frame: Rect): boolean {
+    return (
+        spansOverlap(draft.left, draft.right - draft.left, frame.x, frame.width) &&
+        draft.members.every((member) => !spansOverlap(member.frame.y, member.frame.height, frame.y, frame.height))
+    );
+}
+
+/** The joinable draft with the largest horizontal overlap; ties go to the leftmost. */
+function bestDraft(drafts: readonly ColumnDraft[], frame: Rect): ColumnDraft | null {
+    let best: ColumnDraft | null = null;
+    let bestOverlap = 0;
+    for (const draft of drafts) {
+        if (!canJoin(draft, frame)) {
+            continue;
+        }
+        const overlap = horizontalOverlap(draft, frame);
+        if (best === null || overlap > bestOverlap) {
+            best = draft;
+            bestOverlap = overlap;
+        }
+    }
+    return best;
+}
+
+function byTopId(a: AdoptionWindow, b: AdoptionWindow): number {
+    return a.frame.y - b.frame.y || compareIds(a.id, b.id);
+}
+
+function toColumn(draft: ColumnDraft): AdoptedColumn {
+    const members = draft.members.slice().sort(byTopId);
+    return {
+        width: members.reduce((widest, member) => Math.max(widest, member.frame.width), 0),
+        tiles: members.map((member) => ({ windowId: member.id, height: member.frame.height })),
+    };
+}
+
+/**
+ * Orders a row's windows into columns, left to right (REQ-5), stacking windows that overlap horizontally
+ * but not vertically (REQ-6). Windows are taken by left edge; each joins the draft column whose span
+ * (the union of its members' spans) it overlaps most, provided it overlaps no member vertically.
+ */
 export function inferColumns(windows: readonly AdoptionWindow[]): AdoptedColumn[] {
-    return windows
-        .slice()
-        .sort(byLeftTopId)
-        .map((window) => ({
-            width: window.frame.width,
-            tiles: [{ windowId: window.id, height: window.frame.height }],
-        }));
+    const drafts: ColumnDraft[] = [];
+    for (const window of windows.slice().sort(byLeftTopId)) {
+        const frame = window.frame;
+        const draft = bestDraft(drafts, frame);
+        if (draft) {
+            draft.members.push(window);
+            draft.right = Math.max(draft.right, frame.x + frame.width);
+        } else {
+            drafts.push({ left: frame.x, right: frame.x + frame.width, members: [window] });
+        }
+    }
+    return drafts.map(toColumn);
 }
 
 function groupByStack(windows: readonly AdoptionWindow[]): StackGroup[] {

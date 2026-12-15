@@ -136,3 +136,71 @@ describe('inferAdoption column order and width (REQ-5)', () => {
         expect(result[0]?.rows[0]?.columns).toEqual([['x'], ['y'], ['z']]);
     });
 });
+
+describe('inferAdoption stacks (REQ-6)', () => {
+    it('rebuilds a three-tile stack as one column in the same order, keeping heights', () => {
+        const stacks = inferAdoption(
+            [win('mid', 100, 380, 800, 320), win('bottom', 100, 710, 800, 320), win('top', 100, 50, 800, 320)],
+            AREA,
+        );
+        const columns = stacks[0]?.rows[0]?.columns ?? [];
+        expect(columns).toEqual([
+            {
+                width: 800,
+                tiles: [
+                    { windowId: 'top', height: 320 },
+                    { windowId: 'mid', height: 320 },
+                    { windowId: 'bottom', height: 320 },
+                ],
+            },
+        ]);
+    });
+
+    it('keeps cascaded windows that overlap both ways in separate columns, ordered by left edge', () => {
+        const result = layout([win('second', 130, 130, 800, 600), win('first', 100, 100, 800, 600)]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['first'], ['second']]);
+    });
+
+    it('stacks windows whose edges touch vertically', () => {
+        const result = layout([win('upper', 100, 50, 800, 400), win('lower', 100, 450, 800, 400)]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['upper', 'lower']]);
+    });
+
+    it('does not stack windows whose edges only touch horizontally', () => {
+        const result = layout([win('left', 100, 50, 800, 400), win('right', 900, 450, 800, 400)]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['left'], ['right']]);
+    });
+
+    it('takes the widest member as column width', () => {
+        const stacks = inferAdoption([win('top', 100, 50, 800, 400), win('bottom', 100, 460, 760, 400)], AREA);
+        expect(stacks[0]?.rows[0]?.columns[0]?.width).toBe(800);
+    });
+
+    it('joins a chain of partly overlapping, vertically disjoint windows into one column', () => {
+        // a spans 0..500, b 400..900 (overlaps a), c 850..1300 (overlaps only b)
+        const result = layout([win('a', 0, 50, 500, 300), win('b', 400, 360, 500, 300), win('c', 850, 670, 450, 300)]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['a', 'b', 'c']]);
+    });
+
+    it('never puts two windows that overlap both ways into one column, even through a chain', () => {
+        // b stacks under a; c overlaps b horizontally but overlaps a vertically and horizontally
+        const result = layout([win('a', 0, 50, 500, 400), win('b', 0, 460, 500, 400), win('c', 300, 100, 500, 300)]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['a', 'b'], ['c']]);
+    });
+
+    it('joins the column with the larger horizontal overlap', () => {
+        // left 0..800 and right 600..1400 overlap both ways, so they are separate columns;
+        // low spans 700..1500 and overlaps right (700) more than left (100)
+        const result = layout([
+            win('left', 0, 50, 800, 400),
+            win('right', 600, 50, 800, 400),
+            win('low', 700, 500, 800, 400),
+        ]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['left'], ['right', 'low']]);
+    });
+
+    it('stacks only within a row band', () => {
+        const result = layout([win('here', 100, 50, 800, 900), win('below', 100, 1050, 800, 900)]);
+        expect(result[0]?.rows.map((row) => row.columns)).toEqual([[['here']], [['below']]]);
+    });
+});
