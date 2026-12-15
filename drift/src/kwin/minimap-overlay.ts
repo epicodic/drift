@@ -2,7 +2,7 @@
 // independently (not preserving relative horizontal offset between strips), shown on
 // Meta+Left/Meta+Right/Meta+PgUp/Meta+PgDown (docs: 2026-09-01-minimap-design,
 // 2026-09-01-minimap-thumbnails-design, 2026-09-02-multi-strip-minimap-design). Built via
-// `Qt.createQmlObject`, the same pattern as `debug-console.ts`.
+// `Qt.createQmlObject`.
 
 import type { Rect } from '../core/coordinates';
 import type { StripStackMinimapSnapshot } from '../ui/minimap';

@@ -4,14 +4,12 @@
 // that used to live in main.ts's init(). Only runtime/ and main.ts do this wiring.
 
 import { Rect, shrinkRect } from '../core/coordinates';
-import { formatDebugState } from '../core/debug-format';
 import type { Column } from '../core/column';
 import { previewTileRects, type DragPreview } from '../core/drag-preview';
 import { Grid } from '../core/grid';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
-import { debug, setDebugState } from '../debug';
-import { debugCamera, debugRows } from '../debug/snapshot';
+import { debug } from '../debug';
 import { registerDragReorder, type DragReorderDeps } from '../input/drag';
 import { GeometrySync, toVirtualX } from '../kwin/geometry-sync';
 import type { WindowAdapter } from '../kwin/window-adapter';
@@ -229,9 +227,6 @@ export class Strip {
         } else {
             this.motionTimer.stop();
         }
-        setDebugState(
-            formatDebugState(debugRows(this.grid, this.registry), debugCamera(this.viewport), this.grid.debugState()),
-        );
     }
 
     /** Seeds `windowId`'s motion channels to start from `rect`, in virtual strip coordinates

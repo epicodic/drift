@@ -1,4 +1,4 @@
-// Formats a live snapshot of tiling internals for the OSD debug console (docs §8).
+// Formats a live snapshot of tiling internals for diagnostic snapshots.
 // Pure and KWin-free — takes plain data so it's testable without a compositor.
 
 import { Rect } from './coordinates';

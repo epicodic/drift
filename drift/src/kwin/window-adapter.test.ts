@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { DEBUG_CONSOLE_WINDOW_TITLE } from './debug-console';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -58,12 +57,6 @@ describe('WindowAdapter.isTileable', () => {
 
     it('rejects on-screen-display windows', () => {
         const window = createWindow({ onScreenDisplay: true });
-
-        expect(new WindowAdapter(window).isTileable()).toBe(false);
-    });
-
-    it('rejects the debug console window by title', () => {
-        const window = createWindow({ caption: DEBUG_CONSOLE_WINDOW_TITLE });
 
         expect(new WindowAdapter(window).isTileable()).toBe(false);
     });
