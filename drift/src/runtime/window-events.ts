@@ -10,7 +10,8 @@ import {
     type ResizeEdge,
     type VerticalResizeEdge,
 } from '../core/coordinates';
-import { debug } from '../debug';
+import { debug, isLogEnabled } from '../debug';
+import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { TileLocation } from './column-registry';
 
@@ -77,14 +78,18 @@ export function onWindowGeometryChanged(win: WindowAdapter, oldReal: Rect, deps:
             return; // height-only change on a plain (non-stacked) column: still ignored
         }
         const edge = verticalResizedEdge(oldReal, newReal);
-        // TEMPORARY: confirms whether a non-echoed sibling height change fires a render() that
-        // only excludes itself, not whatever window is being interactively dragged elsewhere
-        // (docs: 2026-09-07-drag-reorder-stack-refinement-design).
-        debug(
-            `onWindowGeometryChanged: height-resize win=${win.id} col=${location.columnId}/tile${location.tileId} ` +
-                `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
-                `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
-        );
+        // Part of the diagnostic log (story 001): built only when logging is on, since this runs on every
+        // interactive-resize geometry change.
+        if (isLogEnabled()) {
+            debug(
+                `onWindowGeometryChanged: height-resize ${formatWindow(win)} ` +
+                    `col=${location.columnId}/tile${location.tileId} ` +
+                    `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},` +
+                    `${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
+                    `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},` +
+                    `${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
+            );
+        }
         const resized = deps.resizeTile(location.columnId, location.tileId, Math.round(newReal.height), edge);
         // A rejected resize (e.g. a single-tile column, which has no neighbor to take the
         // height from) leaves the model untouched while KWin has already applied the drag to
@@ -97,7 +102,9 @@ export function onWindowGeometryChanged(win: WindowAdapter, oldReal: Rect, deps:
         // A live border drag can tell us the left edge genuinely moved, and needs to render
         // immediately (excluding itself, and skipping neighbor animation) to track the pointer
         // without stutter.
-        debug(`onWindowGeometryChanged: width-resize win=${win.id} col=${columnId}`);
+        if (isLogEnabled()) {
+            debug(`onWindowGeometryChanged: width-resize ${formatWindow(win)} col=${columnId}`);
+        }
         deps.resizeColumn(columnId, Math.round(newReal.width), resizedEdge(oldReal, newReal));
         deps.render(win.id, true);
         return;
@@ -113,11 +120,15 @@ export function onWindowGeometryChanged(win: WindowAdapter, oldReal: Rect, deps:
     // for the new size, which is meaningless as a drag direction and would otherwise corrupt the
     // strip's origin — treat it as a right-edge resize that leaves the column's own virtual x
     // untouched.
-    debug(
-        `onWindowGeometryChanged: programmatic-jump win=${win.id} col=${columnId} ` +
-            `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
-            `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
-    );
+    if (isLogEnabled()) {
+        debug(
+            `onWindowGeometryChanged: programmatic-jump ${formatWindow(win)} col=${columnId} ` +
+                `old=(${oldReal.x.toFixed(0)},${oldReal.y.toFixed(0)},` +
+                `${oldReal.width.toFixed(0)},${oldReal.height.toFixed(0)}) ` +
+                `new=(${newReal.x.toFixed(0)},${newReal.y.toFixed(0)},` +
+                `${newReal.width.toFixed(0)},${newReal.height.toFixed(0)})`,
+        );
+    }
     deps.resizeColumn(columnId, Math.round(newReal.width), 'right');
     if (Math.round(newReal.width) < Math.round(oldReal.width)) {
         // A shrinking jump is a restore (from maximize / quick-tile / snap): the compositor puts

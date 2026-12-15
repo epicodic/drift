@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Rect } from '../core/coordinates';
+import { DISCARDING_LOG_SINK, startLog } from '../debug';
+import type { LogEntry } from '../debug';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import {
     onFullScreenChanged,
@@ -15,6 +17,8 @@ function fakeWindow(
 ): WindowAdapter {
     return {
         id,
+        resourceClass: 'test-app',
+        caption: 'Test Window',
         frameGeometry: () => frame,
         isInteractiveResize: () => overrides.interactiveResize ?? false,
         isMinimized: () => overrides.minimized ?? false,
@@ -324,5 +328,37 @@ describe('onFullScreenChanged', () => {
         onFullScreenChanged(win, deps);
 
         expect(deps.setFullScreen).not.toHaveBeenCalled();
+    });
+});
+
+describe('onWindowGeometryChanged log entries', () => {
+    afterEach(() => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+    });
+
+    it('carries the full window identity', () => {
+        const entries: LogEntry[] = [];
+        startLog({ enabled: true, version: '0', sink: { write: (e: LogEntry) => void entries.push(e) } });
+        const win = fakeWindow('w1', { x: 0, y: 0, width: 900, height: 600 });
+
+        onWindowGeometryChanged(win, { x: 0, y: 0, width: 800, height: 600 }, fakeDeps());
+
+        const entry = entries.find((e) => e.message.startsWith('onWindowGeometryChanged:'));
+        expect(entry?.message).toContain('win=w1 class=test-app title="Test Window"');
+    });
+
+    it('reads no identity when logging is off', () => {
+        let identityReads = 0;
+        const win = fakeWindow('w1', { x: 0, y: 0, width: 900, height: 600 });
+        Object.defineProperty(win, 'caption', {
+            get: () => {
+                identityReads += 1;
+                return 'Test Window';
+            },
+        });
+
+        onWindowGeometryChanged(win, { x: 0, y: 0, width: 800, height: 600 }, fakeDeps());
+
+        expect(identityReads).toBe(0);
     });
 });

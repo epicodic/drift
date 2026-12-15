@@ -79,6 +79,10 @@ interface Window {
     readonly desktopsChanged: Signal<() => void>;
     readonly interactiveMoveResizeStarted: Signal<() => void>;
     readonly interactiveMoveResizeFinished: Signal<() => void>;
+    /** KWin 6 `Window::transientChanged`: transientFor changed. Connected for logging only (story 001, DEC-6). */
+    readonly transientChanged: Signal<() => void>;
+    /** KWin 6 `Window::outputChanged`: the window moved to another output. Connected for logging only. */
+    readonly outputChanged: Signal<() => void>;
 }
 
 /** The KWin workspace singleton (capitalized under declarativescript, docs §4). */
