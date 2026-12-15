@@ -18,8 +18,17 @@ function fakeStripManager() {
     const ownerOf = vi.fn((id: string) => owners.get(id) ?? null);
     const applyRuleOverrides = vi.fn();
     const keyOf = (activity: string, desktop: string) => `${activity}|${desktop}`;
-    const manager = { addTo, remove, activate, ownerOf, applyRuleOverrides, keyOf } as unknown as StripManager;
-    return { manager, addTo, remove, activate, ownerOf, applyRuleOverrides };
+    const inSameRow = vi.fn<(a: string, b: string) => boolean>(() => false);
+    const manager = {
+        addTo,
+        remove,
+        activate,
+        ownerOf,
+        applyRuleOverrides,
+        keyOf,
+        inSameRow,
+    } as unknown as StripManager;
+    return { manager, addTo, remove, activate, ownerOf, applyRuleOverrides, inSameRow };
 }
 
 function fakeSettings(undockKeepAbove = true, windowRules = '[]'): Settings {
@@ -224,7 +233,7 @@ describe('WindowManager — closing the active window', () => {
         return { sm, manager, closing, next };
     }
 
-    it("does not follow KWin's hand-off of focus to the next window while the active window closes", () => {
+    it("does not follow KWin's hand-off of focus to a window in another row", () => {
         const { sm, manager, closing, next } = closeScenario();
 
         closing.markDeleted();
@@ -232,6 +241,29 @@ describe('WindowManager — closing the active window', () => {
 
         expect(sm.activate).not.toHaveBeenCalled();
         expect(managed).toBe(false);
+    });
+
+    it("follows KWin's hand-off of focus to a window in the same row", () => {
+        const { sm, manager, closing, next } = closeScenario();
+        sm.inSameRow.mockImplementation((a, b) => a === 'closing' && b === 'next');
+        sm.activate.mockReturnValue(true);
+
+        closing.markDeleted();
+        const managed = manager.activateWindow(next.win);
+
+        expect(sm.activate).toHaveBeenCalledWith(next.win);
+        expect(managed).toBe(true);
+    });
+
+    it("leaves KWin's same-row choice in place when the closed window is removed", () => {
+        const { sm, manager, closing, next } = closeScenario();
+        sm.inSameRow.mockImplementation((a, b) => a === 'closing' && b === 'next');
+
+        closing.markDeleted();
+        manager.activateWindow(next.win);
+        manager.removeWindow(closing.win);
+
+        expect(sm.remove).toHaveBeenCalledWith(closing.win, false);
     });
 
     it("refocuses the closed window's row when the active window is removed", () => {

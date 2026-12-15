@@ -46,8 +46,9 @@ Focus changes on window activation (clicking a window, alt-tabbing) or on the `f
 Every focus change triggers `revealFocused()`, which asks the viewport for the minimal scroll offset that brings the whole focused column into view, then animates to it (see [Data Flow](#data-flow)) so the user keeps their mental map of the layout.
 Closing the active window never changes the strip.
 KWin hands focus to the next window from its own focus chain before it reports the close, and that window can sit in another strip.
-`WindowManager` recognizes this hand-off (the previously active tiled window is already `deleted`) and ignores it.
-When the window is removed, its strip activates its own newly focused window, or no window at all if none is left to focus.
+`WindowManager` recognizes this hand-off (the previously active tiled window is already `deleted`).
+If KWin's pick is in the closed window's strip, Drift keeps it, so focus returns to the most recently used window there.
+Otherwise Drift ignores the pick, and when the window is removed its strip focuses the column to the right, else the one to the left, else no window.
 
 Two further shortcut pairs move the camera without moving focus: `cycleAlignLeft`/`cycleAlignRight` step the *already-focused* column through left/centered/right positions in the viewport, and `shiftViewportLeft`/`shiftViewportRight` pan the camera by a fixed step regardless of what is focused (see [Algorithms](algorithms.md)).
 

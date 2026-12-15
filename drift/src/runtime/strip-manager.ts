@@ -116,6 +116,17 @@ export class StripManager {
         }
     }
 
+    /** Whether both windows are managed and live in the same row of the same strip stack. */
+    inSameRow(aId: string, bId: string): boolean {
+        const key = this.ownerByWindow.get(aId);
+        if (key === undefined || key !== this.ownerByWindow.get(bId)) {
+            return false;
+        }
+        const stack = this.stacks.get(key);
+        const row = stack?.stripIndexOf(aId) ?? null;
+        return row !== null && row === stack?.stripIndexOf(bId);
+    }
+
     /** `refocusRow`: see `StripStack.removeWindow`. */
     remove(win: WindowAdapter, refocusRow = false): void {
         const key = this.ownerByWindow.get(win.id);

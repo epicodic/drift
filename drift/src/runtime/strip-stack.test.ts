@@ -813,6 +813,20 @@ describe('StripStack.moveColumnToStripAbove/Below', () => {
     });
 });
 
+describe('StripStack.stripIndexOf', () => {
+    it('reports the row each window lives in, or null for an unknown window', () => {
+        const { stack, created } = makeStack();
+        stack.addWindow(fakeWin('top'));
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+        stack.addWindow(fakeWin('below'));
+
+        expect(stack.stripIndexOf('top')).toBe(0);
+        expect(stack.stripIndexOf('below')).toBe(1);
+        expect(stack.stripIndexOf('ghost')).toBeNull();
+    });
+});
+
 describe('StripStack.removeWindow refocusing the row (B-18)', () => {
     it("hands KWin focus to the row's focused window when the row still has windows", () => {
         const { stack, created, workspaceAdapter } = makeStack();

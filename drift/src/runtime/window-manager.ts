@@ -94,10 +94,13 @@ export class WindowManager {
         const previous = this.activeWindow;
         this.activeWindow = win;
         // KWin closes a window as markAsDeleted() → activateNextWindow() → windowRemoved. The
-        // next window comes from KWin's focus chain for the whole desktop, so it can sit in
-        // another row, and following it would page there. Ignore this hand-off: removeWindow
-        // then refocuses the closed window's own row instead (backlog B-18).
+        // next window comes from KWin's focus chain for the whole desktop. Keep it when it is in
+        // the closed window's row; otherwise following it would page to another row, so ignore
+        // it and let removeWindow refocus the closed window's own row instead (backlog B-18).
         if (previous !== null && this.stripManager.ownerOf(previous.id) !== null && previous.isDeleted()) {
+            if (win !== null && this.stripManager.inSameRow(previous.id, win.id)) {
+                return this.stripManager.activate(win);
+            }
             this.closingActiveWindowId = previous.id;
             return false;
         }

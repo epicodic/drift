@@ -32,6 +32,7 @@ interface FakeStripStack {
     alignFocusedColumn: ReturnType<typeof vi.fn>;
     updateArea: ReturnType<typeof vi.fn>;
     snapshotStack: ReturnType<typeof vi.fn>;
+    stripIndexOf: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -48,6 +49,7 @@ function fakeStripStack(): FakeStripStack {
         activeRow: 0,
         rows: [],
     }));
+    const stripIndexOf = vi.fn<(windowId: string) => number | null>(() => 0);
     const stack = {
         addWindow,
         removeWindow,
@@ -57,6 +59,7 @@ function fakeStripStack(): FakeStripStack {
         alignFocusedColumn,
         updateArea,
         snapshotStack,
+        stripIndexOf,
     } as unknown as StripStack;
     return {
         stack,
@@ -68,6 +71,7 @@ function fakeStripStack(): FakeStripStack {
         alignFocusedColumn,
         updateArea,
         snapshotStack,
+        stripIndexOf,
     };
 }
 
@@ -208,6 +212,33 @@ describe('StripManager', () => {
         manager.remove(w1, true);
 
         expect(created[0].removeWindow).toHaveBeenCalledWith(w1, true);
+    });
+
+    it('inSameRow is true for two windows in the same row of the same strip stack', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('a', 'd1', fakeWin('w2'));
+        created[0].stripIndexOf.mockReturnValue(2);
+
+        expect(manager.inSameRow('w1', 'w2')).toBe(true);
+    });
+
+    it('inSameRow is false for two windows in different rows of the same strip stack', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('a', 'd1', fakeWin('w2'));
+        created[0].stripIndexOf.mockImplementation((id: string) => (id === 'w1' ? 0 : 1));
+
+        expect(manager.inSameRow('w1', 'w2')).toBe(false);
+    });
+
+    it('inSameRow is false for windows in different strip stacks or unmanaged windows', () => {
+        const { manager } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('a', 'd2', fakeWin('w2'));
+
+        expect(manager.inSameRow('w1', 'w2')).toBe(false);
+        expect(manager.inSameRow('w1', 'ghost')).toBe(false);
     });
 
     it('ignores removal of an unmanaged window', () => {

@@ -113,6 +113,11 @@ export class StripStack {
         }
     }
 
+    /** The row (strip index) `windowId` lives in, or null if this stack doesn't own it. */
+    stripIndexOf(windowId: string): number | null {
+        return this.stripByWindow.get(windowId) ?? null;
+    }
+
     render(): void {
         this.activeStrip().render();
     }
