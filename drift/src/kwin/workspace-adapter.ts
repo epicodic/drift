@@ -34,6 +34,19 @@ export class WorkspaceAdapter {
         return shrinkRect(this.combinedGeometry(), combineInsets(insets));
     }
 
+    /** All windows KWin manages (read only; used for REQ-7 snapshots). Empty if unavailable. */
+    windowList(): WindowAdapter[] {
+        try {
+            if (typeof Workspace.windowList !== 'function') {
+                return [];
+            }
+            return Workspace.windowList().map((window) => new WindowAdapter(window));
+        } catch (error) {
+            void error; // a snapshot must never break because KWin lacks or fails this call
+            return [];
+        }
+    }
+
     currentActivity(): string {
         return Workspace.currentActivity;
     }

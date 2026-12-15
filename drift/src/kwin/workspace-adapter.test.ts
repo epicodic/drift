@@ -207,3 +207,28 @@ describe('WorkspaceAdapter boundary logging of signals', () => {
         expect(events.some((e) => e.startsWith('log:logging-only connections failed win=w1'))).toBe(true);
     });
 });
+
+describe('WorkspaceAdapter.windowList', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('wraps every window KWin reports', () => {
+        vi.stubGlobal('Workspace', { windowList: () => [rawWindow('{1}'), rawWindow('{2}')] });
+        expect(new WorkspaceAdapter().windowList().map((w) => w.id)).toEqual(['{1}', '{2}']);
+    });
+
+    it('returns an empty list when KWin has no windowList', () => {
+        vi.stubGlobal('Workspace', {});
+        expect(new WorkspaceAdapter().windowList()).toEqual([]);
+    });
+
+    it('returns an empty list when windowList throws', () => {
+        vi.stubGlobal('Workspace', {
+            windowList: () => {
+                throw new Error('boom');
+            },
+        });
+        expect(new WorkspaceAdapter().windowList()).toEqual([]);
+    });
+});
