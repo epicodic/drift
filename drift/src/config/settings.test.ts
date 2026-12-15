@@ -138,6 +138,14 @@ describe('DEFAULT_SETTINGS', () => {
         expect(DEFAULT_SETTINGS.undockKeepAbove).toBe(true);
     });
 
+    it('turns diagnostic logging off by default', () => {
+        expect(DEFAULT_SETTINGS.loggingEnabled).toBe(false);
+    });
+
+    it('declares the logging switch for the generated kcfg', () => {
+        expect(SETTINGS_DEFINITIONS).toContainEqual({ name: 'loggingEnabled', type: 'Bool', default: false });
+    });
+
     it('no longer defines the removed debug console setting', () => {
         expect(SETTINGS_DEFINITIONS.map((definition) => definition.name)).not.toContain('debugConsoleEnabled');
     });

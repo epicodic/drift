@@ -188,6 +188,7 @@ export const SETTINGS_DEFINITIONS: AnySettingsDefinition[] = [
     { name: 'stripOsdOpacity', type: 'Double', default: 0.5 },
     { name: 'stripOsdLabelSizePercent', type: 'UInt', default: 10 },
     { name: 'undockKeepAbove', type: 'Bool', default: true },
+    { name: 'loggingEnabled', type: 'Bool', default: false },
     { name: 'shortcutToggleFloating', type: 'String', default: 'Meta+Space', shortcut: { label: 'Toggle Floating' } },
     { name: 'windowRules', type: 'String', default: DEFAULT_WINDOW_RULES },
 ];
