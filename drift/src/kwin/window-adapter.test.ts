@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DISCARDING_LOG_SINK, startLog } from '../debug';
+import type { LogEntry } from '../debug';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -267,5 +269,82 @@ describe('WindowAdapter.singleAssignment', () => {
         });
 
         expect(new WindowAdapter(window).singleAssignment()).toBeNull();
+    });
+});
+
+describe('boundary logging of writes', () => {
+    let events: string[];
+
+    beforeEach(() => {
+        events = [];
+        startLog({
+            enabled: true,
+            version: '0',
+            sink: { write: (e: LogEntry) => void events.push(`log:${e.message}`) },
+        });
+        events = []; // drop the start entry
+        vi.stubGlobal('Qt', {
+            rect: (x: number, y: number, width: number, height: number) => ({ x, y, width, height }),
+        });
+    });
+
+    afterEach(() => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+        vi.unstubAllGlobals();
+    });
+
+    function recordingWindow(property: 'frameGeometry' | 'skipTaskbar' | 'keepAbove'): Window {
+        const window = createWindow({ internalId: 'w1', resourceClass: 'konsole', caption: 'my "shell"' });
+        Object.defineProperty(window, property, {
+            set: (value: unknown) => void events.push(`write:${property}=${JSON.stringify(value)}`),
+            get: () => undefined,
+        });
+        return window;
+    }
+
+    const IDENTITY = 'win=w1 class=konsole title="my \\"shell\\""';
+
+    it('logs setFrameGeometry before writing', () => {
+        new WindowAdapter(recordingWindow('frameGeometry')).setFrameGeometry({ x: 1, y: 2, width: 3, height: 4 });
+        expect(events).toEqual([
+            `log:call setFrameGeometry ${IDENTITY} rect=1,2,3,4`,
+            'write:frameGeometry={"x":1,"y":2,"width":3,"height":4}',
+        ]);
+    });
+
+    it('logs setSkipTaskbar before writing', () => {
+        new WindowAdapter(recordingWindow('skipTaskbar')).setSkipTaskbar(true);
+        expect(events).toEqual([`log:call setSkipTaskbar ${IDENTITY} skipTaskbar=true`, 'write:skipTaskbar=true']);
+    });
+
+    it('logs setKeepAbove before writing', () => {
+        new WindowAdapter(recordingWindow('keepAbove')).setKeepAbove(false);
+        expect(events).toEqual([`log:call setKeepAbove ${IDENTITY} keepAbove=false`, 'write:keepAbove=false']);
+    });
+
+    it('logs activate before setting the active window', () => {
+        const window = createWindow({ internalId: 'w1', resourceClass: 'konsole', caption: 'my "shell"' });
+        vi.stubGlobal('Workspace', {
+            set activeWindow(value: Window | null) {
+                events.push(`write:activeWindow=${value === null ? 'null' : value.internalId}`);
+            },
+        });
+        new WindowAdapter(window).activate();
+        expect(events).toEqual([`log:call activate ${IDENTITY}`, 'write:activeWindow=w1']);
+    });
+
+    it('writes without reading identity when logging is off', () => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+        let identityReads = 0;
+        const window = recordingWindow('keepAbove');
+        Object.defineProperty(window, 'caption', {
+            get: () => {
+                identityReads += 1;
+                return 't';
+            },
+        });
+        new WindowAdapter(window).setKeepAbove(true);
+        expect(events).toEqual(['write:keepAbove=true']);
+        expect(identityReads).toBe(0);
     });
 });

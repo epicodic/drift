@@ -1,8 +1,10 @@
 // Wraps the KWin workspace singleton. Reads screens for later multi-monitor work
 // (docs §5); the spike uses the naive combined geometry for the viewport (§7.2).
 // Untestable without a live compositor (docs §8) — kept deliberately thin.
+// Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { combineInsets, insetOf, Rect, shrinkRect } from '../core/coordinates';
+import { logCall } from './boundary-log';
 import { WindowAdapter } from './window-adapter';
 
 export interface ScreenInfo {
@@ -94,6 +96,7 @@ export class WorkspaceAdapter {
 
     /** Leaves no window focused (KWin's `activateWindow(nullptr)` resets focus). */
     clearActiveWindow(): void {
+        logCall('clearActiveWindow', null);
         Workspace.activeWindow = null;
     }
 

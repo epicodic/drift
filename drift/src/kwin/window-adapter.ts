@@ -1,8 +1,10 @@
 // Wraps a KWin Window. This is the only place window geometry and window signals
 // are read or written, isolating the version-fragile KWin API (docs §6.1).
 // Untestable without a live compositor (docs §8) — kept deliberately thin.
+// Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { Rect } from '../core/coordinates';
+import { logCall } from './boundary-log';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -65,6 +67,7 @@ export class WindowAdapter {
     }
 
     setFrameGeometry(rect: Rect): void {
+        logCall('setFrameGeometry', this, () => ({ rect }));
         this.window.frameGeometry = Qt.rect(rect.x, rect.y, rect.width, rect.height);
     }
 
@@ -97,6 +100,7 @@ export class WindowAdapter {
      * an already-managed window — `isTileable()` is only read once, at the moment `WindowManager`
      * first sees the window (`window-manager.ts`), never on a live-changed signal. */
     setSkipTaskbar(skipTaskbar: boolean): void {
+        logCall('setSkipTaskbar', this, () => ({ skipTaskbar }));
         this.window.skipTaskbar = skipTaskbar;
     }
 
@@ -104,6 +108,7 @@ export class WindowAdapter {
      * window is undocked, so it stays visible above the still-tiled windows behind it
      * (docs: 2026-09-06-manual-undock-redock-design). */
     setKeepAbove(keepAbove: boolean): void {
+        logCall('setKeepAbove', this, () => ({ keepAbove }));
         this.window.keepAbove = keepAbove;
     }
 
@@ -189,6 +194,7 @@ export class WindowAdapter {
     /** Makes this the workspace's active window (real KWin/keyboard focus, not just Drift's
      * internal notion of the focused column). */
     activate(): void {
+        logCall('activate', this);
         Workspace.activeWindow = this.window;
     }
 }
