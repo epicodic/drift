@@ -51,6 +51,17 @@ export class GeometrySync {
         this.pending.set(window.id, queue);
     }
 
+    /** Like `apply`, but writes (and records the echo) only when the rounded target differs from the
+     * window's current frame. Returns whether it wrote. Used by the adoption render only. */
+    applyIfMoved(window: WindowAdapter, virtualRect: Rect, viewportOffsetX: number, viewportOffsetY = 0): boolean {
+        const real = toRealRect(virtualRect, this.area, viewportOffsetX, viewportOffsetY);
+        if (rectsEqualRounded(real, window.frameGeometry())) {
+            return false;
+        }
+        this.apply(window, virtualRect, viewportOffsetX, viewportOffsetY);
+        return true;
+    }
+
     /** True when `rect` matches a geometry Drift itself applied to this window and not yet
      * confirmed by a compositor signal. Consumes that entry and anything applied before it. */
     isEcho(windowId: string, rect: Rect): boolean {

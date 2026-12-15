@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GeometrySync, toRealRect, toVirtualX } from './geometry-sync';
 import type { WindowAdapter } from './window-adapter';
+import type { Rect } from '../core/coordinates';
 
 function fakeWindow(id: string): WindowAdapter {
     return { id, setFrameGeometry: () => {} } as unknown as WindowAdapter;
@@ -152,5 +153,45 @@ describe('GeometrySync', () => {
         sync.forget('w1');
 
         expect(sync.isEcho('w1', rect)).toBe(false);
+    });
+});
+
+describe('GeometrySync.applyIfMoved', () => {
+    const area = { x: 0, y: 0, width: 1920, height: 1080 };
+
+    function windowAt(id: string, frame: Rect) {
+        const setFrameGeometry = vi.fn();
+        const win = { id, setFrameGeometry, frameGeometry: () => frame } as unknown as WindowAdapter;
+        return { win, setFrameGeometry };
+    }
+
+    it('writes nothing and records no echo when the window is already in place', () => {
+        const sync = new GeometrySync(area);
+        const { win, setFrameGeometry } = windowAt('w1', { x: 150, y: 0, width: 300, height: 1080 });
+
+        const wrote = sync.applyIfMoved(win, { x: 100, y: 0, width: 300, height: 1080 }, -50);
+
+        expect(wrote).toBe(false);
+        expect(setFrameGeometry).not.toHaveBeenCalled();
+        expect(sync.isEcho('w1', { x: 150, y: 0, width: 300, height: 1080 })).toBe(false);
+    });
+
+    it('treats a sub-pixel difference as in place', () => {
+        const sync = new GeometrySync(area);
+        const { win, setFrameGeometry } = windowAt('w1', { x: 100.3, y: 0, width: 300, height: 1080 });
+
+        expect(sync.applyIfMoved(win, { x: 100, y: 0, width: 300, height: 1080 }, 0)).toBe(false);
+        expect(setFrameGeometry).not.toHaveBeenCalled();
+    });
+
+    it('writes once and records the echo when the window is elsewhere', () => {
+        const sync = new GeometrySync(area);
+        const { win, setFrameGeometry } = windowAt('w1', { x: 0, y: 0, width: 300, height: 1080 });
+        const target = { x: 100, y: 0, width: 300, height: 1080 };
+
+        expect(sync.applyIfMoved(win, target, 0, -1080)).toBe(true);
+        expect(setFrameGeometry).toHaveBeenCalledTimes(1);
+        expect(setFrameGeometry).toHaveBeenCalledWith({ x: 100, y: 1080, width: 300, height: 1080 });
+        expect(sync.isEcho('w1', { x: 100, y: 1080, width: 300, height: 1080 })).toBe(true);
     });
 });

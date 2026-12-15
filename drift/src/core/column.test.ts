@@ -508,3 +508,58 @@ describe('Column — growFocusedTile/shrinkFocusedTile', () => {
         expect(column.tiles().map((t) => t.height)).toEqual([60, 60]);
     });
 });
+
+describe('Column.setTileHeights', () => {
+    function stackOf(count: number, height = 1000, rowGap = 0): Column {
+        const column = new Column(1, 300, height, rowGap);
+        for (let index = 1; index < count; index++) {
+            column.insertTileAt(index);
+        }
+        return column;
+    }
+    const heights = (column: Column): number[] => column.tiles().map((tile) => tile.height);
+
+    it('keeps heights that already fill the column', () => {
+        const column = stackOf(3);
+        column.setTileHeights([300, 400, 300]);
+        expect(heights(column)).toEqual([300, 400, 300]);
+    });
+
+    it('keeps heights that fill the column minus the row gaps', () => {
+        const column = stackOf(3, 1000, 10);
+        column.setTileHeights([300, 400, 280]);
+        expect(heights(column)).toEqual([300, 400, 280]);
+    });
+
+    it('scales heights proportionally to integers, remainder on the last tile', () => {
+        const column = stackOf(3);
+        column.setTileHeights([100, 100, 100]);
+        expect(heights(column)).toEqual([333, 333, 334]);
+    });
+
+    it('always sums to the tile budget', () => {
+        const column = stackOf(3, 1000, 10);
+        column.setTileHeights([123.4, 456.7, 89]);
+        expect(heights(column).reduce((sum, h) => sum + h, 0)).toBe(980);
+    });
+
+    it('falls back to an even split on a length mismatch', () => {
+        const column = stackOf(3);
+        column.setTileHeights([500, 500]);
+        heights(column).forEach((h) => expect(h).toBeCloseTo(1000 / 3));
+    });
+
+    it('falls back to an even split on a non-positive or non-finite height', () => {
+        const column = stackOf(2);
+        column.setTileHeights([0, 500]);
+        expect(heights(column)).toEqual([500, 500]);
+        column.setTileHeights([Number.NaN, 300]);
+        expect(heights(column)).toEqual([500, 500]);
+    });
+
+    it('gives a single tile the full column height', () => {
+        const column = stackOf(1);
+        column.setTileHeights([600]);
+        expect(heights(column)).toEqual([1000]);
+    });
+});

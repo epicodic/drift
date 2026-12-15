@@ -171,6 +171,25 @@ export class Column {
         }
     }
 
+    /** Sets the tile heights top to bottom, scaled so they fill the column (integers, the rounding
+     * remainder on the last tile). A list of the wrong length, or with a non-positive or non-finite
+     * entry, gives an even split instead. */
+    setTileHeights(heights: readonly number[]): void {
+        const count = this.stack.length;
+        const budget = this.heightSum();
+        const valid = heights.length === count && heights.every((height) => Number.isFinite(height) && height > 0);
+        const scaled = valid ? scaleToBudget(heights, budget) : null;
+        if (scaled === null) {
+            for (const tile of this.stack) {
+                tile.height = budget / count;
+            }
+            return;
+        }
+        this.stack.forEach((tile, index) => {
+            tile.height = scaled[index] ?? tile.height;
+        });
+    }
+
     /** Resizes one tile, taking the delta from its neighbor on the moved edge's side —
      * heights always sum to the column's fixed total, there is no "grow the column"
      * option vertically the way `Grid.resizeColumn` has horizontally. A no-op if there
@@ -354,4 +373,15 @@ export class Column {
         }
         return index;
     }
+}
+
+/** Scales `heights` to integers summing to `budget`, remainder on the last; null if the last would be < 1. */
+function scaleToBudget(heights: readonly number[], budget: number): number[] | null {
+    if (heights.length === 1) {
+        return [budget];
+    }
+    const sum = heights.reduce((total, height) => total + height, 0);
+    const scaled = heights.slice(0, -1).map((height) => Math.max(1, Math.floor((height * budget) / sum)));
+    const last = budget - scaled.reduce((total, height) => total + height, 0);
+    return last < 1 ? null : scaled.concat(last);
 }
