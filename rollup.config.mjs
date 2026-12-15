@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import typescript from '@rollup/plugin-typescript';
+
+const DRIFT_VERSION = JSON.parse(readFileSync('drift/metadata.json', 'utf8')).KPlugin.Version;
 
 // A fresh plugin instance per build target — @rollup/plugin-typescript keeps internal
 // program state that must not be shared across the multiple inputs built from this one
@@ -24,6 +27,7 @@ const mainBundle = {
         file: '.build/drift/contents/code/main.js',
         format: 'iife',
         name: 'DriftBundle',
+        intro: `const __DRIFT_VERSION__ = ${JSON.stringify(DRIFT_VERSION)};`,
         footer: 'function init(root, scriptUiDirUrl) { return DriftBundle.init(root, scriptUiDirUrl); }',
     },
     plugins: [typescriptPlugin()],
