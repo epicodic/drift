@@ -3,6 +3,7 @@
 // current activity/desktop changes re-render the now-active strip; and activity/desktop list
 // changes prune strips whose context no longer exists. Returns one stop function that disconnects them.
 
+import { debug } from '../debug';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { StripManager } from './strip-manager';
@@ -10,7 +11,8 @@ import type { TransientLinks } from './transient-links';
 import type { WindowManager } from './window-manager';
 
 /** Connects the workspace signals; returns a function that disconnects them all and reports how many
- * it disconnected (zero on later calls). */
+ * it disconnected (zero on later calls). A failed disconnect is logged, still counted, and does not stop the
+ * rest. */
 export function initWorkspaceSignals(
     windowManager: WindowManager,
     stripManager: StripManager,
@@ -45,7 +47,13 @@ export function initWorkspaceSignals(
     ];
     return () => {
         const pending = disconnects.splice(0);
-        pending.forEach((disconnect) => disconnect());
+        pending.forEach((disconnect) => {
+            try {
+                disconnect();
+            } catch (error) {
+                debug(`workspace signal disconnect failed (${String(error)})`);
+            }
+        });
         return pending.length;
     };
 }

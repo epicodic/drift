@@ -6,6 +6,10 @@ import type { TransientLinks } from './transient-links';
 import type { WindowManager } from './window-manager';
 import { initWorkspaceSignals } from './workspace-signals';
 
+vi.mock('../debug', () => ({ debug: vi.fn() }));
+
+import { debug } from '../debug';
+
 function fakeWorkspaceAdapter() {
     const handlers: Record<string, (win?: WindowAdapter | null) => void> = {};
     const disconnects: Record<string, ReturnType<typeof vi.fn>> = {};
@@ -219,5 +223,20 @@ describe('initWorkspaceSignals', () => {
         Object.values(disconnects).forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
         expect(stop()).toBe(0);
         Object.values(disconnects).forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps disconnecting the other workspace signals when one disconnect throws', () => {
+        const stripManager = { renderActive: vi.fn(), prune: vi.fn() } as unknown as StripManager;
+        const windowManager = { addWindow: vi.fn() } as unknown as WindowManager;
+        const { adapter, disconnects } = fakeWorkspaceAdapter();
+        const stop = initWorkspaceSignals(windowManager, stripManager, fakeTransientLinks(), true, adapter);
+        disconnects.windowAdded.mockImplementation(() => {
+            throw new Error('gone');
+        });
+
+        expect(stop()).toBe(7);
+        Object.values(disconnects).forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining('disconnect failed'));
+        expect(stop()).toBe(0);
     });
 });

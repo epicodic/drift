@@ -210,6 +210,26 @@ describe('WindowManager', () => {
         expect(sm.remove).not.toHaveBeenCalled();
         markCalls.forEach((spy) => expect(spy).not.toHaveBeenCalled());
     });
+
+    it('dispose keeps disconnecting the other windows when one disconnect throws', () => {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings(), createMemoryWindowMarks());
+        const one = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
+        const two = fakeWin('w2', { assignment: { activity: 'a', desktop: 'd1' } });
+        manager.addWindow(one.win);
+        manager.addWindow(two.win);
+        one.disconnectActivities.mockImplementation(() => {
+            throw new Error('gone');
+        });
+
+        expect(manager.dispose()).toBe(2);
+        expect(manager.dispose()).toBe(0);
+
+        expect(two.disconnectActivities).toHaveBeenCalledTimes(1);
+        expect(two.disconnectDesktops).toHaveBeenCalledTimes(1);
+        expect(one.disconnectActivities).toHaveBeenCalledTimes(1);
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining('disconnect failed'));
+    });
 });
 
 describe('WindowManager.activateWindow', () => {

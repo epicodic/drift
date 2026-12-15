@@ -1218,6 +1218,7 @@ describe('Strip', () => {
         strip.dispose();
 
         for (const win of [one, two]) {
+            // Strip and drag.ts each subscribe to frame-geometry and move-finished; moveStarted is drag.ts only.
             expect(win.disconnects.frameGeometry).toHaveBeenCalledTimes(2);
             expect(win.disconnects.minimized).toHaveBeenCalledTimes(1);
             expect(win.disconnects.fullScreen).toHaveBeenCalledTimes(1);

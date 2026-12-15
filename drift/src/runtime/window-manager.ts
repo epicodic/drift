@@ -115,12 +115,17 @@ export class WindowManager {
     }
 
     /** Teardown when Drift stops: disconnects every managed window's signals. Unlike `removeWindow` it
-     * keeps the window where it is and touches no mark. Returns how many windows it released. */
+     * keeps the window where it is and touches no mark. Returns how many windows it released; a window
+     * whose disconnect fails still counts, since Drift forgets it either way. */
     dispose(): number {
         const count = this.unsubscribeByWindow.size;
-        for (const unsubscribe of this.unsubscribeByWindow.values()) {
-            unsubscribe();
-        }
+        this.unsubscribeByWindow.forEach((unsubscribe, id) => {
+            try {
+                unsubscribe();
+            } catch (error) {
+                debug(`window disconnect failed id=${id} (${String(error)})`);
+            }
+        });
         this.unsubscribeByWindow.clear();
         return count;
     }
