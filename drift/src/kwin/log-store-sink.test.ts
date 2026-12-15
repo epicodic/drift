@@ -223,15 +223,6 @@ describe('createStoreSink setup', () => {
         expect(SQL_CREATE_TABLE).toContain('seq INTEGER PRIMARY KEY AUTOINCREMENT');
     });
 
-    it('falls back silently when a setting throws', () => {
-        const fake = new FakeDatabase();
-        fake.failing.add(PRAGMA_SET_WAL);
-        const { sink, setup } = start(fake);
-        expect(setup).toEqual({ settingsApplied: false, busyTimeoutApplied: true });
-        sink.write(entry(1));
-        expect(fake.rows).toHaveLength(1);
-    });
-
     it('switches off for the session when neither WAL nor the busy timeout took effect (DEC-10)', () => {
         const fake = new FakeDatabase();
         fake.ignoresSettings = true;

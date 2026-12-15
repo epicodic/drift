@@ -18,9 +18,13 @@ DATABASE_NAME = "drift-log"
 
 def database_path() -> str:
     """Qt LocalStorage path for DATABASE_NAME; an empty XDG_DATA_HOME counts as unset."""
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "share"
+    )
     file_name = hashlib.md5(DATABASE_NAME.encode("utf-8")).hexdigest() + ".sqlite"
-    return os.path.join(data_home, "kwin", "QML", "OfflineStorage", "Databases", file_name)
+    return os.path.join(
+        data_home, "kwin", "QML", "OfflineStorage", "Databases", file_name
+    )
 
 
 def escape_line(line: str) -> str:
@@ -35,8 +39,8 @@ def export_log(path: str, out: TextIO) -> None:
     connection = sqlite3.connect(uri, uri=True, timeout=2)
     try:
         try:
-            for (line,) in connection.execute("SELECT line FROM log ORDER BY seq"):
-                out.write(escape_line(line) + "\n")
+            rows = connection.execute("SELECT line FROM log ORDER BY seq")
+            out.writelines(escape_line(line) + "\n" for (line,) in rows)
         except sqlite3.OperationalError as error:
             if not str(error).startswith("no such table"):
                 raise
@@ -45,6 +49,9 @@ def export_log(path: str, out: TextIO) -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        # A character the locale's charset cannot encode becomes \xNN instead of a traceback; UTF-8 is unaffected.
+        sys.stdout.reconfigure(errors="backslashreplace")
     try:
         export_log(database_path(), sys.stdout)
         sys.stdout.flush()
@@ -54,7 +61,7 @@ def main() -> int:
         os.dup2(devnull, sys.stdout.fileno())
         return 0
     except sqlite3.Error as error:
-        sys.stderr.write("export-log: {}\n".format(error))
+        sys.stderr.write(f"export-log: {error}\n")
         return 1
     return 0
 

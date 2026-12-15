@@ -86,6 +86,17 @@ EOF
 run_export "$H"
 assert_eq "newline: escaped on one line" '2026-12-15T10:00:01.000Z #1 first\nsecond' "$out"
 
+# A character the output charset cannot encode is escaped, not a crash.
+H="${TMP_DIR}/charset"
+fixture "$H" delete <<'EOF'
+1|2026-12-15T10:00:01.000Z #1 café ok
+EOF
+if out="$(LC_ALL=C PYTHONIOENCODING=ascii XDG_DATA_HOME="$H" "$EXPORT" 2>"${TMP_DIR}/stderr")"; then status=0; else status=$?; fi
+err="$(cat "${TMP_DIR}/stderr")"
+assert_eq "unencodable: exit status" "0" "$status"
+assert_eq "unencodable: no error output" "" "$err"
+assert_eq "unencodable: character escaped" '2026-12-15T10:00:01.000Z #1 caf\xe9 ok' "$out"
+
 # No database: no output, success.
 run_export "${TMP_DIR}/missing"
 assert_eq "missing database: exit status" "0" "$status"
@@ -132,7 +143,10 @@ i=0
 while [ ! -e "${TMP_DIR}/writer-ready" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 run_export "$H"
 touch "${TMP_DIR}/writer-stop"
-wait "$writer"
+if ! wait "$writer"; then
+	echo "wal writer failed" >&2
+	exit 1
+fi
 assert_eq "wal: exit status while a writer is open" "0" "$status"
 assert_eq "wal: committed rows only" "$(printf '%s\n' \
 	'2026-12-15T10:00:01.000Z #1 committed before' \

@@ -183,6 +183,7 @@ class LogStore implements LogSink {
 /**
  * Deletes the fewest oldest rows that bring `total` to at most `limit` and returns the new total. If the rows run
  * out first, the running total was wrong: nothing is deleted and the total is read again. Throws on failure.
+ * An entry larger than `limit` is pruned by its own write.
  */
 function pruneOldest(db: SqlDatabase, total: number, limit: number): number {
     const excess = total - limit;
