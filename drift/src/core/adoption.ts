@@ -168,7 +168,9 @@ function inferStack(group: StackGroup, area: Rect): AdoptedStack {
     const rows = Array.from(bands.keys())
         .sort((a, b) => a - b)
         .map((index) => ({ index, columns: inferColumns(bands.get(index) ?? []) }));
-    return { activity: group.activity, desktop: group.desktop, activeRow: 0, rows };
+    const active = group.windows.find((window) => window.active);
+    const activeRow = active ? rowBand(active.frame, area) : 0;
+    return { activity: group.activity, desktop: group.desktop, activeRow, rows };
 }
 
 /**

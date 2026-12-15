@@ -204,3 +204,48 @@ describe('inferAdoption stacks (REQ-6)', () => {
         expect(result[0]?.rows.map((row) => row.columns)).toEqual([[['here']], [['below']]]);
     });
 });
+
+describe('inferAdoption active row (REQ-7)', () => {
+    it('makes the row of the active window active, also when it is not on screen', () => {
+        const result = layout([
+            win('visible', 10, 50, 800, 980),
+            win('focused', 10, 40 + 1000 + 10, 800, 980, { active: true }),
+        ]);
+        expect(result[0]?.activeRow).toBe(1);
+    });
+
+    it('keeps the visible band active with no active window', () => {
+        const result = layout([win('above', 10, 40 - 1000 + 10, 800, 980), win('visible', 10, 50, 800, 980)]);
+        expect(result[0]?.activeRow).toBe(0);
+    });
+
+    it('keeps the visible band active even when it holds no window', () => {
+        const result = layout([win('above', 10, 40 - 1000 + 10, 800, 980)]);
+        expect(result[0]?.activeRow).toBe(0);
+        expect(result[0]?.rows.map((row) => row.index)).toEqual([-1]);
+    });
+
+    it('moves the active row only in the stack that holds the active window', () => {
+        const result = layout([
+            win('other', 10, 40 + 1000 + 10, 800, 980, { desktop: 'd2' }),
+            win('focused', 10, 40 - 1000 + 10, 800, 980, { active: true }),
+        ]);
+        expect(result.map((stack) => [stack.desktop, stack.activeRow])).toEqual([
+            ['d2', 0],
+            ['d1', -1],
+        ]);
+    });
+
+    it('uses the first active window if several are marked active', () => {
+        const result = layout([
+            win('first', 10, 40 - 1000 + 10, 800, 980, { active: true }),
+            win('second', 10, 40 + 1000 + 10, 800, 980, { active: true }),
+        ]);
+        expect(result[0]?.activeRow).toBe(-1);
+    });
+
+    it('places a minimized window by its geometry like any other', () => {
+        const result = layout([win('min', 10, 40 + 1000 + 10, 800, 980, { minimized: true })]);
+        expect(result[0]?.rows).toEqual([{ index: 1, columns: [['min']] }]);
+    });
+});
