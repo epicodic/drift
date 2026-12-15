@@ -80,7 +80,6 @@ Every feature below has a short demo and more detail in **[docs/features.md](doc
 **Visual feedback**
 - **Minimap** — a brief overlay showing every column, live window thumbnails, and where the viewport currently sits, whenever you step between columns.
 - **Focus-flash highlight** — a soft glow hugs the newly-focused window's edge, rendered with a custom SDF shader so the color never fringes toward black.
-- **Live debug console** — an on-screen overlay showing exactly what Drift thinks the layout is, for when you want to see the gears turning.
 
 **Floating**
 - **Undock / redock** — pop a single window out of the strip into normal floating-above behavior with one shortcut, and put it back later without losing your place.
@@ -151,7 +150,15 @@ KWin only (re)loads a script's QML/JS on a full restart or a fresh login — see
 |---|---|
 | `Meta+Space` | Toggle the active window between docked (tiled) and floating (undock/redock) |
 
-Every shortcut, plus the horizontal/vertical gaps, margins, default width, animation timing, and minimap/focus-flash behavior, is configurable from the script's **Configure...** dialog in System Settings. The live debug console overlay isn't bound to a shortcut — enable it from the dialog's **Debug** tab instead.
+### Diagnostic log
+
+Drift can record a log of its events and its calls into KWin.
+Turn it on under Configure... → **Debug** → "Record a diagnostic log"; it is off by default and takes effect after Drift restarts.
+The log contains full window titles, which can be sensitive.
+Print it with `~/.local/share/kwin/scripts/drift/contents/bin/export-log.py > drift.log`.
+Location, size, cost and deletion are described in [docs/features.md](docs/features.md#diagnostic-log).
+
+Every shortcut, plus the horizontal/vertical gaps, margins, default width, animation timing, and minimap/focus-flash behavior, is configurable from the script's **Configure...** dialog in System Settings.
 
 ## How it works
 

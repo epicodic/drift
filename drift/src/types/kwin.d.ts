@@ -79,6 +79,10 @@ interface Window {
     readonly desktopsChanged: Signal<() => void>;
     readonly interactiveMoveResizeStarted: Signal<() => void>;
     readonly interactiveMoveResizeFinished: Signal<() => void>;
+    /** KWin 6 `Window::transientChanged`: transientFor changed. Connected for logging only (story 001, DEC-6). */
+    readonly transientChanged: Signal<() => void>;
+    /** KWin 6 `Window::outputChanged`: the window moved to another output. Connected for logging only. */
+    readonly outputChanged: Signal<() => void>;
 }
 
 /** The KWin workspace singleton (capitalized under declarativescript, docs §4). */
@@ -99,6 +103,8 @@ interface WorkspaceApi {
     readonly activitiesChanged: Signal<() => void>;
     readonly desktopsChanged: Signal<() => void>;
     clientArea(option: ClientAreaOption, output: Output, desktop: KwinDesktop): QRect;
+    /** All KWin-managed windows in stacking order; read for REQ-7 snapshots. */
+    readonly stackingOrder: readonly Window[];
 }
 
 declare const Workspace: WorkspaceApi;
@@ -156,12 +162,6 @@ interface QmlDBusCall extends QmlObject {
     call(): void;
     readonly finished: Signal<(returnValue: unknown[]) => void>;
     readonly failed: Signal<() => void>;
-}
-
-/** The dynamically-created debug console overlay (`Rectangle` root). */
-interface QmlDebugOverlay extends QmlObject {
-    lines: string;
-    visible: boolean;
 }
 
 /** The dynamically-created minimap overlay dialog. `strips`/`viewportBox` are plain

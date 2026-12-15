@@ -145,16 +145,6 @@ control whether it shows and how it looks.
 Implementation: [algorithms.md § Focus-Flash Opacity Envelope](algorithms.md#focus-flash-opacity-envelope) and
 [`2026-09-05-focus-flash-glow-shader-design.md`](agents/specs/2026-09-05-focus-flash-glow-shader-design.md).
 
-### Live debug console
-
-<!-- MEDIA: docs/media/debug-console.gif -->
-<p align="center"><img src="media/debug-console.gif" alt="The on-screen debug console overlay" width="720"></p>
-
-Enabling `debugConsoleEnabled` in the **Debug** tab of the settings dialog (and restarting the script) shows an
-on-screen overlay of exactly what Drift's model currently thinks the layout and camera state are — column order,
-widths, tile stacks, viewport offset — scoped to the active strip. Useful for understanding a surprising layout
-decision or for bug reports. Off by default, since it's a developer tool rather than a user-facing feature.
-
 ## Floating
 
 ### Undock / redock
@@ -168,6 +158,50 @@ enabled (default on), keeps it visually above the still-tiled windows behind it.
 currently-focused column using the same path a brand-new window takes — there's no "remembered position": undock
 and redock are deliberately symmetric with close and reopen. Toggling a window Drift doesn't manage is a no-op.
 Implementation: [`2026-09-06-manual-undock-redock-design.md`](agents/specs/2026-09-06-manual-undock-redock-design.md).
+
+## Diagnostic log
+
+Drift can store a log of what it does, to help troubleshoot tiling problems.
+It is off by default.
+
+### Turning it on
+
+System Settings → Window Management → KWin Scripts → Drift → **Configure...** → **Debug** tab → "Record a diagnostic log (takes effect after Drift restarts)".
+The switch takes effect after Drift restarts.
+Turn it off again when it is not needed, because each entry is written to disk before Drift continues, so logging can cause some stutter.
+
+### What is recorded
+
+Drift's events and its calls into KWin, with window ids, classes and **full window titles**.
+Titles can contain sensitive text, such as document names, chat partners or URLs.
+Check the log before sharing it.
+
+### Where it is stored
+
+The log is a SQLite database at `~/.local/share/kwin/QML/OfflineStorage/Databases/9029a5e84ce203ffe574e7505d35ddf8.sqlite`.
+If `$XDG_DATA_HOME` is set, it is used in place of `~/.local/share`.
+The `-wal`, `-shm` and `.ini` files with the same base name sit next to it.
+
+The log stays in the home folder across Drift restarts, KWin restarts and reboots.
+Uninstalling Drift does not delete it.
+It keeps the newest entries, up to 10 MB of entry text.
+The file itself can be about 13 MB, because freed space is reused rather than returned.
+Logging failures are silent, and Drift keeps tiling.
+
+### Exporting
+
+```sh
+~/.local/share/kwin/scripts/drift/contents/bin/export-log.py > drift.log
+```
+
+The script prints one line per entry, oldest first.
+Each line starts with the UTC timestamp, then `#<n>` (counting from 1 at each Drift start), then the message.
+A `Drift <version> started` line marks each start.
+It works while KWin runs, prints nothing when no log exists, and needs `python3`.
+
+### Deleting
+
+Turn the switch off, restart Drift, then remove the four files listed above.
 
 ## Configuration
 

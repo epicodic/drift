@@ -1050,12 +1050,12 @@
                         </attribute>
                         <layout class="QVBoxLayout" name="verticalLayout_debug">
                             <item>
-                                <widget class="QCheckBox" name="kcfg_debugConsoleEnabled">
+                                <widget class="QCheckBox" name="kcfg_loggingEnabled">
                                     <property name="toolTip">
-                                        <string>Show an on-screen overlay with Drift's live layout and camera state — column order, widths, tile stacks, viewport offset</string>
+                                        <string>Store Drift's events and calls into KWin in a local log for troubleshooting. Off by default.</string>
                                     </property>
                                     <property name="text">
-                                        <string>Show the live debug console overlay</string>
+                                        <string>Record a diagnostic log (takes effect after Drift restarts)</string>
                                     </property>
                                     <property name="checked">
                                         <bool>false</bool>

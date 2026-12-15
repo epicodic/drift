@@ -181,9 +181,8 @@ export interface Settings {
     /** Whether an undocked window is kept above still-docked windows (docs:
      * 2026-09-06-manual-undock-redock-design). */
     undockKeepAbove: boolean;
-    /** Whether the on-screen debug console overlay is created at all. Off by default — it's a
-     * developer tool, not user-facing. Takes effect on restart, like every other setting here. */
-    debugConsoleEnabled: boolean;
+    /** Record a diagnostic log. Read at Drift start; takes effect on restart. */
+    loggingEnabled: boolean;
     /** Shortcut sequence for toggling the active window between docked and floating. */
     shortcutToggleFloating: string;
     /** Raw JSON array of window rules, matched by resourceClass/caption to override a newly

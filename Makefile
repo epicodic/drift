@@ -32,7 +32,7 @@ KWINSCRIPT_ARCHIVE := $(BUILD_DIR)/$(SCRIPT_NAME)_$(subst .,_,$(VERSION)).kwinsc
 INSTALLER_TEMPLATE := installer/drift-install.sh.tmpl
 INSTALLER_SCRIPT := $(BUILD_DIR)/drift-install_$(subst .,_,$(VERSION)).sh
 
-.PHONY: build npm-install compile ui bin-scripts shaders lint lint-fix test install uninstall package installer clean enable disable restart-kwin help
+.PHONY: build npm-install compile ui bin-scripts shaders lint lint-fix test test-sh install uninstall package installer clean enable disable restart-kwin help
 
 npm-install: $(NPM_INSTALL_STAMP)
 
@@ -40,7 +40,7 @@ $(NPM_INSTALL_STAMP): package.json package-lock.json
 	npm install --no-audit --no-fund
 	@touch $(NPM_INSTALL_STAMP)
 
-$(MAIN_JS) $(GEN_MAIN_XML_JS) $(GEN_SHORTCUTS_JS) &: $(TS_SOURCES) | npm-install
+$(MAIN_JS) $(GEN_MAIN_XML_JS) $(GEN_SHORTCUTS_JS) &: $(TS_SOURCES) drift/metadata.json | npm-install
 	$(NPM_BIN)/rollup -c
 
 $(MAIN_XML): $(GEN_MAIN_XML_JS)
@@ -84,8 +84,12 @@ lint-fix: npm-install
 	$(NPM_BIN)/eslint . --fix
 	$(NPM_BIN)/prettier --write .
 
-test: npm-install $(MAIN_XML)
+test: npm-install $(MAIN_XML) test-sh
 	$(NPM_BIN)/vitest run
+
+# POSIX shell tests for the scripts shipped in drift/bin (the export test needs python3).
+test-sh:
+	@set -e; for t in drift/bin/*.test.sh; do echo "sh $$t"; sh "$$t"; done
 
 build: lint test compile ui bin-scripts shaders $(METADATA)
 
@@ -142,6 +146,7 @@ help:
 	@echo "  lint           - Run lint checks"
 	@echo "  lint-fix       - Apply lint autofixes"
 	@echo "  test           - Run tests"
+	@echo "  test-sh        - Run the drift/bin shell tests (part of test)"
 	@echo "  install        - Build and install the script via kpackagetool6"
 	@echo "  uninstall      - Uninstall the script"
 	@echo "  package        - Build a KWin script archive for distribution"

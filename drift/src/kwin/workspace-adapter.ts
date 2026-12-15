@@ -1,8 +1,11 @@
 // Wraps the KWin workspace singleton. Reads screens for later multi-monitor work
 // (docs §5); the spike uses the naive combined geometry for the viewport (§7.2).
 // Untestable without a live compositor (docs §8) — kept deliberately thin.
+// Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { combineInsets, insetOf, Rect, shrinkRect } from '../core/coordinates';
+import { readOr, windowFields } from '../debug/log-format';
+import { logCall, logSignal } from './boundary-log';
 import { WindowAdapter } from './window-adapter';
 
 export interface ScreenInfo {
@@ -31,6 +34,23 @@ export class WorkspaceAdapter {
         return shrinkRect(this.combinedGeometry(), combineInsets(insets));
     }
 
+    /**
+     * All KWin-managed windows, read via `Workspace.stackingOrder` (read only; used for REQ-7 snapshots).
+     * `windowList()` is not available to declarative scripts. Empty if unavailable.
+     */
+    windowList(): WindowAdapter[] {
+        try {
+            const windows: Iterable<Window> | undefined = Workspace.stackingOrder;
+            if (windows === undefined || typeof windows[Symbol.iterator] !== 'function') {
+                return [];
+            }
+            return Array.from(windows, (window) => new WindowAdapter(window));
+        } catch (error) {
+            void error; // a snapshot must never break because KWin lacks or fails this read
+            return [];
+        }
+    }
+
     currentActivity(): string {
         return Workspace.currentActivity;
     }
@@ -50,19 +70,31 @@ export class WorkspaceAdapter {
     }
 
     onCurrentActivityChanged(handler: () => void): void {
-        Workspace.currentActivityChanged.connect(handler);
+        Workspace.currentActivityChanged.connect(() => {
+            logSignal('currentActivityChanged', undefined, () => ({ activity: this.currentActivity() }));
+            handler();
+        });
     }
 
     onCurrentDesktopChanged(handler: () => void): void {
-        Workspace.currentDesktopChanged.connect(handler);
+        Workspace.currentDesktopChanged.connect(() => {
+            logSignal('currentDesktopChanged', undefined, () => ({ desktop: this.currentDesktop() }));
+            handler();
+        });
     }
 
     onActivitiesChanged(handler: () => void): void {
-        Workspace.activitiesChanged.connect(handler);
+        Workspace.activitiesChanged.connect(() => {
+            logSignal('activitiesChanged', undefined, () => ({ activities: this.activities() }));
+            handler();
+        });
     }
 
     onDesktopsChanged(handler: () => void): void {
-        Workspace.desktopsChanged.connect(handler);
+        Workspace.desktopsChanged.connect(() => {
+            logSignal('desktopsChanged', undefined, () => ({ desktops: this.desktops() }));
+            handler();
+        });
     }
 
     /** The mouse pointer's current position in global screen coordinates. */
@@ -94,19 +126,33 @@ export class WorkspaceAdapter {
 
     /** Leaves no window focused (KWin's `activateWindow(nullptr)` resets focus). */
     clearActiveWindow(): void {
+        logCall('clearActiveWindow', null);
         Workspace.activeWindow = null;
     }
 
     onWindowAdded(handler: (window: WindowAdapter) => void): void {
-        Workspace.windowAdded.connect((window) => handler(new WindowAdapter(window)));
+        Workspace.windowAdded.connect((window) => {
+            const win = new WindowAdapter(window);
+            logSignal('windowAdded', win, () => windowAddedFields(win));
+            win.watchChangesForLog();
+            handler(win);
+        });
     }
 
     onWindowRemoved(handler: (window: WindowAdapter) => void): void {
-        Workspace.windowRemoved.connect((window) => handler(new WindowAdapter(window)));
+        Workspace.windowRemoved.connect((window) => {
+            const win = new WindowAdapter(window);
+            logSignal('windowRemoved', win);
+            handler(win);
+        });
     }
 
     onWindowActivated(handler: (window: WindowAdapter | null) => void): void {
-        Workspace.windowActivated.connect((window) => handler(window ? new WindowAdapter(window) : null));
+        Workspace.windowActivated.connect((window) => {
+            const win = window ? new WindowAdapter(window) : null;
+            logSignal('windowActivated', win);
+            handler(win);
+        });
     }
 
     /**
@@ -122,6 +168,15 @@ export class WorkspaceAdapter {
         const geometry = win.frameGeometry();
         return Math.round(geometry.width) >= area.width && Math.round(geometry.height) >= area.height;
     }
+}
+
+function windowAddedFields(win: WindowAdapter): Record<string, unknown> {
+    const fields = windowFields('transientFor', win.transientFor());
+    fields.output = readOr(() => win.output().name);
+    fields.desktops = readOr(() => win.desktops().map((desktop) => desktop.id));
+    fields.activities = readOr(() => win.activities());
+    fields.geom = readOr(() => win.frameGeometry());
+    return fields;
 }
 
 function toRect(rect: QRect): Rect {

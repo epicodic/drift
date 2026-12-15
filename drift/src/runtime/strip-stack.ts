@@ -13,6 +13,7 @@ import type { Rect, EdgeDirection } from '../core/coordinates';
 import { edgeDirection } from '../core/coordinates';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
+import type { StackSnapshot } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { combineStripStackSnapshot, type StripStackMinimapSnapshot } from '../ui/minimap';
@@ -21,6 +22,7 @@ import { DwellTimer } from '../utils/dwell-timer';
 import { ANIMATION_TICK_MS, SharedTicker } from '../viewport/shared-ticker';
 import { NOOP_PULL_INDICATOR, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
 import { Strip, type StripDragHooks } from './strip';
+import type { SnapshotLogger } from './state-snapshot';
 import { TransientLinks } from './transient-links';
 
 export type StripFactory = (
@@ -60,6 +62,7 @@ export class StripStack {
         private readonly transientLinks: TransientLinks = new TransientLinks(),
         private readonly onActiveIndexChanged: (index: number, direction: EdgeDirection) => void = () => {},
         private readonly pullIndicator: PullIndicatorOverlay = NOOP_PULL_INDICATOR,
+        private readonly onSnapshot: SnapshotLogger = () => {},
     ) {
         this.ticker = new SharedTicker(timer, ANIMATION_TICK_MS);
         this.verticalAnimator = new Animator(
@@ -284,6 +287,14 @@ export class StripStack {
         return combineStripStackSnapshot(strips, this.activeStripIndex, this.area.height);
     }
 
+    /** Read-only REQ-7 snapshot of every row of this stack for the diagnostic log. */
+    snapshotStack(activity: string, desktop: string): StackSnapshot {
+        const rows = Array.from(this.strips.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([index, strip]) => strip.snapshotRow(index, index === this.activeStripIndex));
+        return { activity, desktop, activeRow: this.activeStripIndex, rows };
+    }
+
     /** The currently active strip's permanent index — what `strip-identity.ts`'s
      * `stripLabel`/`stripHue` derive a strip's label/color from (docs:
      * 2026-09-14-strip-navigation-hints-design). */
@@ -314,10 +325,17 @@ export class StripStack {
     }
 
     private switchToStrip(newIndex: number, excludeWindowId?: string): void {
-        const oldIndex = this.activeStripIndex;
-        if (newIndex === oldIndex) {
+        if (newIndex === this.activeStripIndex) {
             return;
         }
+        this.onSnapshot('row-switch-before');
+        this.applyStripSwitch(newIndex, excludeWindowId);
+        this.onSnapshot('row-switch-after');
+    }
+
+    /** Performs the switch to `newIndex`, which must differ from the active index. */
+    private applyStripSwitch(newIndex: number, excludeWindowId?: string): void {
+        const oldIndex = this.activeStripIndex;
         this.strip(newIndex); // ensure the target strip exists before anything below touches it
         this.activeStripIndex = newIndex;
         this.onActiveIndexChanged(newIndex, newIndex > oldIndex ? 'below' : 'above');
@@ -403,7 +421,12 @@ export class StripStack {
         // If this emptied the source strip, switchToStrip's trailing pruneIfEmpty(oldIndex) removes it —
         // no separate cleanup needed here. Must run before addWindow so the target strip's remembered
         // offset is primed to its correct resting position before anything renders into it.
-        this.switchToStrip(targetIndex, options.excludeWindowId);
+        // The snapshot pair is emitted here, not via switchToStrip, so `after` follows the adds.
+        const switching = targetIndex !== this.activeStripIndex;
+        if (switching) {
+            this.onSnapshot('row-switch-before');
+            this.applyStripSwitch(targetIndex, options.excludeWindowId);
+        }
         const targetStrip = this.strip(targetIndex);
         // A stacked column's tiles stay stacked as one column in the target strip via
         // addWindowStack; the single-window case keeps using addWindow directly (equivalent,
@@ -426,6 +449,9 @@ export class StripStack {
         for (const win of windows) {
             this.stripByWindow.set(win.id, targetIndex);
         }
+        if (switching) {
+            this.onSnapshot('row-switch-after');
+        }
     }
 
     /** Hooks passed to every `Strip.addWindow` call so a live drag's vertical position keeps
@@ -438,9 +464,15 @@ export class StripStack {
      * same window straight through the reparent instead of being reset. */
     private stripDragHooks(): StripDragHooks {
         return {
-            onDragStarted: (win) => this.beginEdgeWatch(win),
+            onDragStarted: (win) => {
+                this.beginEdgeWatch(win);
+                this.onSnapshot('drag-start');
+            },
             onDragTick: () => this.updateEdgeWatch(),
-            onDragFinished: () => this.endEdgeWatch(),
+            onDragFinished: () => {
+                this.endEdgeWatch();
+                this.onSnapshot('drag-end');
+            },
         };
     }
 

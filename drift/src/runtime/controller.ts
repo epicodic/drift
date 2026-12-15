@@ -5,7 +5,6 @@
 import type { Settings } from '../config/settings';
 import { rectsEqualRounded, type Rect } from '../core/coordinates';
 import { debug } from '../debug';
-import { createDebugConsole } from '../kwin/debug-console';
 import { createFocusFlashOverlay, type FocusFlashOverlay } from '../kwin/focus-flash-overlay';
 import { createMinimapOverlay, type MinimapOverlay } from '../kwin/minimap-overlay';
 import { createPullIndicatorOverlay, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
@@ -15,6 +14,7 @@ import { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import { ANIMATION_TICK_MS } from '../viewport/shared-ticker';
 import { registerShortcuts } from '../input/shortcuts';
 import { stripHue, stripLabel } from '../ui/strip-identity';
+import { logStateSnapshot } from './state-snapshot';
 import type { StripStack } from './strip-stack';
 import { StripManager } from './strip-manager';
 import { TransientLinks } from './transient-links';
@@ -52,10 +52,6 @@ export class Controller {
         private readonly scriptUiDirUrl: string,
     ) {
         this.area = this.workspaceAdapter.workingArea();
-        // Create the debug console before the animation timer, matching the original init() order.
-        if (settings.debugConsoleEnabled) {
-            createDebugConsole(root);
-        }
         this.minimapOverlay = createMinimapOverlay(
             root,
             settings.minimapAutoHideMs,
@@ -101,6 +97,7 @@ export class Controller {
                     direction,
                 ),
             this.pullIndicatorOverlay,
+            (trigger) => logStateSnapshot(trigger, this.stripManager, this.workspaceAdapter),
         );
         this.windowManager = new WindowManager(this.stripManager, settings);
         this.areaRecheckTimer = createQmlTimer(root);
@@ -148,6 +145,7 @@ export class Controller {
         });
         this.areaRecheckTimer.start(WORKING_AREA_RECHECK_MS, () => this.recheckWorkingArea());
         void this.scriptUiDirUrl; // only used by the disabled conflict check above
+        logStateSnapshot('start', this.stripManager, this.workspaceAdapter);
         console.log('Drift: initialized');
     }
 

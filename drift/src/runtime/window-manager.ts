@@ -19,6 +19,7 @@ import {
     type WindowRuleOverrides,
 } from '../core/window-rules';
 import { debug } from '../debug';
+import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { StripManager } from './strip-manager';
 
@@ -55,7 +56,8 @@ export class WindowManager {
         const rule = matchRule(this.windowRules, win.resourceClass, win.caption);
         if (rule?.screen !== undefined) {
             debug(
-                `windowRules: rule matched with screen=${rule.screen}, but cross-monitor placement isn't implemented`,
+                `windowRules: rule matched with screen=${rule.screen}, but cross-monitor placement isn't implemented ` +
+                    formatWindow(win),
             );
         }
         if (rule?.float === true) {

@@ -466,6 +466,7 @@ describe('WindowManager — window rules', () => {
 
         expect(sm.addTo).toHaveBeenCalledWith('a', 'd1', win.win);
         expect(debug).toHaveBeenCalledWith(expect.stringContaining('screen'));
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining('win=w1 class=steam title="Test Window"'));
     });
 
     it('still logs the screen debug message when the same rule also floats the window', () => {

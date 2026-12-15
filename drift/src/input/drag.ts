@@ -23,7 +23,8 @@ import { Column } from '../core/column';
 import { Rect } from '../core/coordinates';
 import type { DragPreview } from '../core/drag-preview';
 import { Grid, insertionIndexForSlots, visibleNeighborSlot, type PreviewLayout } from '../core/grid';
-import { debug } from '../debug';
+import { debug, isLogEnabled } from '../debug';
+import { formatRect, formatWindow } from '../debug/log-format';
 import { toVirtualX } from '../kwin/geometry-sync';
 import type { PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
 import { WindowAdapter } from '../kwin/window-adapter';
@@ -193,7 +194,7 @@ export function registerDragReorder(
 
     const disconnectStarted = win.onInteractiveMoveResizeStarted(() => {
         dragging = win.isInteractiveMove();
-        debug(`drag started: win=${win.id} isInteractiveMove=${dragging}`);
+        debug(`drag started: ${formatWindow(win)} isInteractiveMove=${dragging}`);
         if (dragging) {
             const rect = win.frameGeometry();
             startY = rect.y;
@@ -334,7 +335,9 @@ export function registerDragReorder(
         }
         const location = currentLocation();
         if (location === null) {
-            debug('drag tick: currentLocation() is null (window not in registry)');
+            if (isLogEnabled()) {
+                debug(`drag tick: currentLocation() is null (window not in registry) ${formatWindow(win)}`);
+            }
             return;
         }
 
@@ -348,6 +351,12 @@ export function registerDragReorder(
             const raw = win.frameGeometry();
             const dyTotal = Math.abs(raw.y - startY);
             const dxTotal = Math.abs(raw.x - startX);
+            if (isLogEnabled()) {
+                debug(
+                    `drag tick: pan ${formatWindow(win)} raw=${formatRect(raw)} startY=${startY} ` +
+                        `dx=${dxTotal} dy=${dyTotal} freed=${freed} aborted=${pullAborted}`,
+                );
+            }
 
             if (!pullAborted && dyTotal >= deps.dragPanVerticalTriggerPx) {
                 freeFromPan();
@@ -386,11 +395,13 @@ export function registerDragReorder(
         const homeIndex = deps.grid.indexOf(location.columnId);
         const leftEdge = draggedRect.x;
         const rightEdge = draggedRect.x + draggedRect.width;
-        debug(
-            `drag tick: win=${win.id} loc=col${location.columnId}/tile${location.tileId} mode=${mode} ` +
-                `rect=(${leftEdge.toFixed(0)},${draggedRect.y.toFixed(0)},${draggedRect.width.toFixed(0)},` +
-                `${draggedRect.height.toFixed(0)}) pointerY=${pointerY.toFixed(0)} phantom=${phantomIndex}`,
-        );
+        if (isLogEnabled()) {
+            debug(
+                `drag tick: ${formatWindow(win)} loc=col${location.columnId}/tile${location.tileId} mode=${mode} ` +
+                    `rect=(${leftEdge.toFixed(0)},${draggedRect.y.toFixed(0)},${draggedRect.width.toFixed(0)},` +
+                    `${draggedRect.height.toFixed(0)}) pointerY=${pointerY.toFixed(0)} phantom=${phantomIndex}`,
+            );
+        }
 
         if (homeColumn.tileCount() === 1) {
             // Standalone column: live reorder first, exactly as before.
@@ -402,7 +413,10 @@ export function registerDragReorder(
                 deps.reorderThresholdFraction,
             );
             if (reorderIndex !== homeIndex) {
-                debug(`drag tick: reorder triggered col${location.columnId} idx${homeIndex}->${reorderIndex}`);
+                debug(
+                    `drag tick: reorder triggered col${location.columnId} idx${homeIndex}->${reorderIndex} ` +
+                        formatWindow(win),
+                );
                 armedStackColumnId = null;
                 armedStackTarget = null;
                 stackDwell.update(null);
@@ -440,7 +454,7 @@ export function registerDragReorder(
         setMode('phantom');
         if (phantomIndex === null) {
             phantomIndex = initialPhantomIndex(draggedRect, homeRect, homeIndex);
-            debug(`drag tick: phantom mode entered at index ${phantomIndex}`);
+            debug(`drag tick: phantom mode entered at index ${phantomIndex} ${formatWindow(win)}`);
         }
         const phantomWidth = draggedRect.width;
         let layout = deps.grid.previewLayout({ index: phantomIndex, width: phantomWidth });
@@ -452,7 +466,7 @@ export function registerDragReorder(
             deps.reorderThresholdFraction,
         );
         if (movedIndex !== phantomIndex) {
-            debug(`drag tick: phantom reorder ${phantomIndex}->${movedIndex}`);
+            debug(`drag tick: phantom reorder ${phantomIndex}->${movedIndex} ${formatWindow(win)}`);
             phantomIndex = movedIndex;
             layout = deps.grid.previewLayout({ index: phantomIndex, width: phantomWidth });
             // Like live reorder, moving past a neighbor drops any stack target hovered in it.
@@ -473,14 +487,16 @@ export function registerDragReorder(
         settleStackTarget(location, target, PHANTOM_KEY);
     };
 
-    // TEMPORARY DEBUG INSTRUMENTATION: writes to the OSD debug console (enable
-    // debugConsoleEnabled in the settings dialog's Debug tab). Remove once no further
-    // live-testing rounds are needed.
+    // Part of the diagnostic log (story 001): every processed drag tick writes one `drag tick` entry, built
+    // only when logging is on; tick errors are logged and swallowed so a drag never breaks.
     function tick(): void {
         try {
             tickInner();
         } catch (error) {
-            debug(`drag tick ERROR: ${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`);
+            debug(
+                `drag tick ERROR: ${formatWindow(win)} ` +
+                    `${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
+            );
         }
     }
 
@@ -498,7 +514,7 @@ export function registerDragReorder(
 
     const finishedInner = (): void => {
         if (!dragging) {
-            debug('drag finished: ignored, dragging flag already false');
+            debug(`drag finished: ignored, dragging flag already false ${formatWindow(win)}`);
             return;
         }
         dragging = false;
@@ -511,7 +527,7 @@ export function registerDragReorder(
                 : `${armedStackTarget.columnId}:${armedStackTarget.tileId}:${armedStackTarget.direction}`;
         const locLabel = location ? `col${location.columnId}/tile${location.tileId}` : 'null';
         debug(
-            `drag finished: win=${win.id} loc=${locLabel} stackTarget=${targetLabel} ` +
+            `drag finished: ${formatWindow(win)} loc=${locLabel} stackTarget=${targetLabel} ` +
                 `phantom=${phantomIndex}/${phantomArmed}`,
         );
         if (location === null) {
@@ -550,7 +566,8 @@ export function registerDragReorder(
             finishedInner();
         } catch (error) {
             debug(
-                `drag finished ERROR: ${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
+                `drag finished ERROR: ${formatWindow(win)} ` +
+                    `${error instanceof Error ? `${error.message}\n${error.stack}` : String(error)}`,
             );
             dragging = false;
             stackDwell.stop();

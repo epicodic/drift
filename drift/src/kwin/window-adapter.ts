@@ -1,9 +1,12 @@
 // Wraps a KWin Window. This is the only place window geometry and window signals
 // are read or written, isolating the version-fragile KWin API (docs §6.1).
 // Untestable without a live compositor (docs §8) — kept deliberately thin.
+// Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { Rect } from '../core/coordinates';
-import { DEBUG_CONSOLE_WINDOW_TITLE } from './debug-console';
+import { debug, isLogEnabled } from '../debug';
+import { formatWindow, readOr, windowFields } from '../debug/log-format';
+import { logCall, logSignal } from './boundary-log';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -54,7 +57,6 @@ export class WindowAdapter {
             !this.window.skipTaskbar &&
             !this.window.onScreenDisplay &&
             !this.window.deleted &&
-            this.window.caption !== DEBUG_CONSOLE_WINDOW_TITLE &&
             this.window.caption !== MINIMAP_OVERLAY_WINDOW_TITLE &&
             this.window.caption !== FOCUS_FLASH_OVERLAY_WINDOW_TITLE &&
             this.window.caption !== STRIP_OSD_WINDOW_TITLE
@@ -67,6 +69,7 @@ export class WindowAdapter {
     }
 
     setFrameGeometry(rect: Rect): void {
+        logCall('setFrameGeometry', this, () => ({ rect }));
         this.window.frameGeometry = Qt.rect(rect.x, rect.y, rect.width, rect.height);
     }
 
@@ -99,6 +102,7 @@ export class WindowAdapter {
      * an already-managed window — `isTileable()` is only read once, at the moment `WindowManager`
      * first sees the window (`window-manager.ts`), never on a live-changed signal. */
     setSkipTaskbar(skipTaskbar: boolean): void {
+        logCall('setSkipTaskbar', this, () => ({ skipTaskbar }));
         this.window.skipTaskbar = skipTaskbar;
     }
 
@@ -106,6 +110,7 @@ export class WindowAdapter {
      * window is undocked, so it stays visible above the still-tiled windows behind it
      * (docs: 2026-09-06-manual-undock-redock-design). */
     setKeepAbove(keepAbove: boolean): void {
+        logCall('setKeepAbove', this, () => ({ keepAbove }));
         this.window.keepAbove = keepAbove;
     }
 
@@ -138,13 +143,21 @@ export class WindowAdapter {
     }
 
     onActivitiesChanged(handler: () => void): () => void {
-        this.window.activitiesChanged.connect(handler);
-        return () => this.window.activitiesChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('activitiesChanged', this, () => ({ activities: this.activities() }));
+            handler();
+        };
+        this.window.activitiesChanged.connect(wrapped);
+        return () => this.window.activitiesChanged.disconnect(wrapped);
     }
 
     onDesktopsChanged(handler: () => void): () => void {
-        this.window.desktopsChanged.connect(handler);
-        return () => this.window.desktopsChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('desktopsChanged', this, () => ({ desktops: this.desktops().map((desktop) => desktop.id) }));
+            handler();
+        };
+        this.window.desktopsChanged.connect(wrapped);
+        return () => this.window.desktopsChanged.disconnect(wrapped);
     }
 
     isInteractiveResize(): boolean {
@@ -156,41 +169,87 @@ export class WindowAdapter {
     }
 
     onInteractiveMoveResizeStarted(handler: () => void): () => void {
-        this.window.interactiveMoveResizeStarted.connect(handler);
-        return () => this.window.interactiveMoveResizeStarted.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('interactiveMoveResizeStarted', this, () => ({
+                move: this.isInteractiveMove(),
+                resize: this.isInteractiveResize(),
+                geom: this.frameGeometry(),
+            }));
+            handler();
+        };
+        this.window.interactiveMoveResizeStarted.connect(wrapped);
+        return () => this.window.interactiveMoveResizeStarted.disconnect(wrapped);
     }
 
     onInteractiveMoveResizeFinished(handler: () => void): () => void {
-        this.window.interactiveMoveResizeFinished.connect(handler);
-        return () => this.window.interactiveMoveResizeFinished.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('interactiveMoveResizeFinished', this, () => ({ geom: this.frameGeometry() }));
+            handler();
+        };
+        this.window.interactiveMoveResizeFinished.connect(wrapped);
+        return () => this.window.interactiveMoveResizeFinished.disconnect(wrapped);
     }
 
     onFrameGeometryChanged(handler: (oldGeometry: Rect) => void): () => void {
         const wrapped = (oldGeometry: QRect): void => {
-            handler({
-                x: oldGeometry.x,
-                y: oldGeometry.y,
-                width: oldGeometry.width,
-                height: oldGeometry.height,
-            });
+            const old = { x: oldGeometry.x, y: oldGeometry.y, width: oldGeometry.width, height: oldGeometry.height };
+            logSignal('frameGeometryChanged', this, () => ({
+                old,
+                new: this.frameGeometry(),
+                move: this.isInteractiveMove(),
+                resize: this.isInteractiveResize(),
+                fullScreen: this.isFullScreen(),
+            }));
+            handler(old);
         };
         this.window.frameGeometryChanged.connect(wrapped);
         return () => this.window.frameGeometryChanged.disconnect(wrapped);
     }
 
     onMinimizedChanged(handler: () => void): () => void {
-        this.window.minimizedChanged.connect(handler);
-        return () => this.window.minimizedChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('minimizedChanged', this, () => ({ minimized: this.isMinimized() }));
+            handler();
+        };
+        this.window.minimizedChanged.connect(wrapped);
+        return () => this.window.minimizedChanged.disconnect(wrapped);
     }
 
     onFullScreenChanged(handler: () => void): () => void {
-        this.window.fullScreenChanged.connect(handler);
-        return () => this.window.fullScreenChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('fullScreenChanged', this, () => ({
+                fullScreen: this.isFullScreen(),
+                geom: this.frameGeometry(),
+            }));
+            handler();
+        };
+        this.window.fullScreenChanged.connect(wrapped);
+        return () => this.window.fullScreenChanged.disconnect(wrapped);
+    }
+
+    /** Logging-only connections (story 001, DEC-6): records transient-parent and output changes, which
+     * Drift does not otherwise handle. Connects nothing unless logging was enabled at Drift start; never
+     * disconnected, KWin drops the connections when it destroys the window. */
+    watchChangesForLog(): void {
+        if (!isLogEnabled()) {
+            return;
+        }
+        try {
+            this.window.transientChanged.connect(() => {
+                logSignal('transientChanged', this, () => windowFields('transientFor', this.transientFor()));
+            });
+            this.window.outputChanged.connect(() => {
+                logSignal('outputChanged', this, () => ({ output: readOr(() => this.output().name) }));
+            });
+        } catch (error) {
+            debug(`logging-only connections failed ${formatWindow(this)} error=${String(error)}`);
+        }
     }
 
     /** Makes this the workspace's active window (real KWin/keyboard focus, not just Drift's
      * internal notion of the focused column). */
     activate(): void {
+        logCall('activate', this);
         Workspace.activeWindow = this.window;
     }
 }
