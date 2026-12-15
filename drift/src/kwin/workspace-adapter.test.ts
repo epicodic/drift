@@ -213,22 +213,24 @@ describe('WorkspaceAdapter.windowList', () => {
         vi.unstubAllGlobals();
     });
 
-    it('wraps every window KWin reports', () => {
-        vi.stubGlobal('Workspace', { windowList: () => [rawWindow('{1}'), rawWindow('{2}')] });
+    it('wraps every window KWin reports in stackingOrder', () => {
+        vi.stubGlobal('Workspace', { stackingOrder: [rawWindow('{1}'), rawWindow('{2}')] });
         expect(new WorkspaceAdapter().windowList().map((w) => w.id)).toEqual(['{1}', '{2}']);
     });
 
-    it('returns an empty list when KWin has no windowList', () => {
+    it('returns an empty list when KWin has no stackingOrder', () => {
         vi.stubGlobal('Workspace', {});
         expect(new WorkspaceAdapter().windowList()).toEqual([]);
     });
 
-    it('returns an empty list when windowList throws', () => {
-        vi.stubGlobal('Workspace', {
-            windowList: () => {
+    it('returns an empty list when reading stackingOrder throws', () => {
+        const workspace = {};
+        Object.defineProperty(workspace, 'stackingOrder', {
+            get() {
                 throw new Error('boom');
             },
         });
+        vi.stubGlobal('Workspace', workspace);
         expect(new WorkspaceAdapter().windowList()).toEqual([]);
     });
 });
