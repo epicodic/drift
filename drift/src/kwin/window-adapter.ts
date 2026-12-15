@@ -228,23 +228,33 @@ export class WindowAdapter {
         return () => this.window.fullScreenChanged.disconnect(wrapped);
     }
 
-    /** Logging-only connections (story 001, DEC-6): records transient-parent and output changes, which
-     * Drift does not otherwise handle. Connects nothing unless logging was enabled at Drift start; never
-     * disconnected, KWin drops the connections when it destroys the window. */
-    watchChangesForLog(): void {
+    /** Logging-only connections: records transient-parent and output changes, which Drift does not
+     * otherwise handle. Connects nothing unless logging was enabled at Drift start. Returns a function
+     * that disconnects them. */
+    watchChangesForLog(): () => void {
         if (!isLogEnabled()) {
-            return;
+            return () => {};
         }
+        const onTransientChanged = (): void => {
+            logSignal('transientChanged', this, () => windowFields('transientFor', this.transientFor()));
+        };
+        const onOutputChanged = (): void => {
+            logSignal('outputChanged', this, () => ({ output: readOr(() => this.output().name) }));
+        };
         try {
-            this.window.transientChanged.connect(() => {
-                logSignal('transientChanged', this, () => windowFields('transientFor', this.transientFor()));
-            });
-            this.window.outputChanged.connect(() => {
-                logSignal('outputChanged', this, () => ({ output: readOr(() => this.output().name) }));
-            });
+            this.window.transientChanged.connect(onTransientChanged);
+            this.window.outputChanged.connect(onOutputChanged);
         } catch (error) {
             debug(`logging-only connections failed ${formatWindow(this)} error=${String(error)}`);
         }
+        return () => {
+            try {
+                this.window.transientChanged.disconnect(onTransientChanged);
+                this.window.outputChanged.disconnect(onOutputChanged);
+            } catch (error) {
+                debug(`logging-only disconnect failed ${formatWindow(this)} error=${String(error)}`);
+            }
+        };
     }
 
     /** Makes this the workspace's active window (real KWin/keyboard focus, not just Drift's

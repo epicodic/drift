@@ -234,3 +234,72 @@ describe('WorkspaceAdapter.windowList', () => {
         expect(new WorkspaceAdapter().windowList()).toEqual([]);
     });
 });
+
+const WORKSPACE_SUBSCRIPTIONS = [
+    ['onWindowAdded', 'windowAdded'],
+    ['onWindowRemoved', 'windowRemoved'],
+    ['onWindowActivated', 'windowActivated'],
+    ['onCurrentActivityChanged', 'currentActivityChanged'],
+    ['onCurrentDesktopChanged', 'currentDesktopChanged'],
+    ['onActivitiesChanged', 'activitiesChanged'],
+    ['onDesktopsChanged', 'desktopsChanged'],
+] as const;
+
+describe('WorkspaceAdapter disconnects', () => {
+    beforeEach(() => {
+        startLog({ enabled: true, version: '0', sink: { write: () => {} } });
+    });
+
+    afterEach(() => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+        vi.unstubAllGlobals();
+    });
+
+    it.each(WORKSPACE_SUBSCRIPTIONS)('%s returns a function that removes exactly its handler', (method, signal) => {
+        const workspace = stubWorkspace();
+        const adapter = new WorkspaceAdapter();
+        const subscribe = adapter[method] as (handler: () => void) => () => void;
+
+        const disconnect = subscribe.call(adapter, () => {});
+        expect(workspace[signal].handlers).toHaveLength(1);
+
+        disconnect();
+        expect(workspace[signal].handlers).toHaveLength(0);
+    });
+
+    it("disconnects a window's logging-only connections when the window is removed", () => {
+        const workspace = stubWorkspace();
+        const adapter = new WorkspaceAdapter();
+        adapter.onWindowAdded(() => {});
+        adapter.onWindowRemoved(() => {});
+        const raw = rawWindow('w1');
+        const signals = raw as unknown as { transientChanged: FakeSignal<[]>; outputChanged: FakeSignal<[]> };
+
+        workspace.windowAdded.fire(raw);
+        expect(signals.transientChanged.handlers).toHaveLength(1);
+        expect(signals.outputChanged.handlers).toHaveLength(1);
+
+        workspace.windowRemoved.fire(raw);
+        expect(signals.transientChanged.handlers).toHaveLength(0);
+        expect(signals.outputChanged.handlers).toHaveLength(0);
+    });
+
+    it('dispose disconnects every remaining logging-only connection and is harmless twice', () => {
+        const workspace = stubWorkspace();
+        const adapter = new WorkspaceAdapter();
+        adapter.onWindowAdded(() => {});
+        const first = rawWindow('w1');
+        const second = rawWindow('w2');
+        workspace.windowAdded.fire(first);
+        workspace.windowAdded.fire(second);
+
+        adapter.dispose();
+        adapter.dispose();
+
+        for (const raw of [first, second]) {
+            const signals = raw as unknown as { transientChanged: FakeSignal<[]>; outputChanged: FakeSignal<[]> };
+            expect(signals.transientChanged.handlers).toHaveLength(0);
+            expect(signals.outputChanged.handlers).toHaveLength(0);
+        }
+    });
+});

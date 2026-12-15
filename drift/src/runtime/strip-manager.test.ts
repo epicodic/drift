@@ -36,6 +36,7 @@ interface FakeStripStack {
     snapshotStack: ReturnType<typeof vi.fn>;
     stripIndexOf: ReturnType<typeof vi.fn>;
     adopt: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -54,6 +55,7 @@ function fakeStripStack(): FakeStripStack {
     }));
     const stripIndexOf = vi.fn<(windowId: string) => number | null>(() => 0);
     const adopt = vi.fn(() => ({ written: 1, inPlace: 2 }));
+    const dispose = vi.fn();
     const stack = {
         addWindow,
         removeWindow,
@@ -65,6 +67,7 @@ function fakeStripStack(): FakeStripStack {
         snapshotStack,
         stripIndexOf,
         adopt,
+        dispose,
     } as unknown as StripStack;
     return {
         stack,
@@ -78,6 +81,7 @@ function fakeStripStack(): FakeStripStack {
         snapshotStack,
         stripIndexOf,
         adopt,
+        dispose,
     };
 }
 
@@ -346,6 +350,28 @@ describe('StripManager', () => {
 
         manager.stripStackFor('b', 'd1');
         expect(created.length).toBe(countBefore + 1);
+    });
+
+    it('dispose disposes every strip stack', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('b', 'd1', fakeWin('w2'));
+
+        manager.dispose();
+
+        expect(created).toHaveLength(2);
+        created.forEach((fake) => expect(fake.dispose).toHaveBeenCalledTimes(1));
+    });
+
+    it('prune disposes only the strip stacks it drops', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('w1'));
+        manager.addTo('b', 'd1', fakeWin('w2'));
+
+        manager.prune(new Set(['a']), new Set(['d1']));
+
+        expect(created[0].dispose).not.toHaveBeenCalled();
+        expect(created[1].dispose).toHaveBeenCalledTimes(1);
     });
 });
 

@@ -222,6 +222,8 @@ interface PanelViewportBox {
 
 export interface MinimapOverlay {
     show(snapshot: StripStackMinimapSnapshot, screen: Rect): void;
+    /** Stops its timer, hides and destroys its QML objects; for teardown when Drift stops. */
+    destroy(): void;
 }
 
 export function createMinimapOverlay(
@@ -254,6 +256,11 @@ export function createMinimapOverlay(
                 hideTimer.stop();
                 dialog.visible = false;
             });
+        },
+        destroy(): void {
+            hideTimer.destroy();
+            dialog.visible = false;
+            dialog.destroy();
         },
     };
 }

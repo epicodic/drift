@@ -46,6 +46,8 @@ PlasmaCore.Dialog {
 
 export interface FocusFlashOverlay {
     show(win: WindowAdapter): void;
+    /** Stops its timer, hides and destroys its QML objects; for teardown when Drift stops. */
+    destroy(): void;
 }
 
 /** `tickMs` reuses the viewport's own animation clock interval (`ANIMATION_TICK_MS`) so the
@@ -97,6 +99,11 @@ export function createFocusFlashOverlay(
                     timer.stop();
                 }
             });
+        },
+        destroy(): void {
+            timer.destroy();
+            dialog.visible = false;
+            dialog.destroy();
         },
     };
 }

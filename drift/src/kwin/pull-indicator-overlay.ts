@@ -60,6 +60,8 @@ export interface PullIndicatorOverlay {
     hide(): void;
     /** Fades out over `ABORT_FADE_MS` — used the tick a pull latches aborted. */
     fadeOut(): void;
+    /** Stops its timer, hides and destroys its QML objects; for teardown when Drift stops. */
+    destroy(): void;
 }
 
 /** No-op stand-in used as the default `pullIndicator` dependency wherever a real KWin overlay
@@ -70,6 +72,7 @@ export const NOOP_PULL_INDICATOR: PullIndicatorOverlay = {
     update: () => {},
     hide: () => {},
     fadeOut: () => {},
+    destroy: () => {},
 };
 
 /** `tickMs` reuses the viewport's own animation clock interval (`ANIMATION_TICK_MS`), same as
@@ -126,6 +129,11 @@ export function createPullIndicatorOverlay(
                 }
                 dialog.opacity = startOpacity * (1 - elapsed / ABORT_FADE_MS);
             });
+        },
+        destroy(): void {
+            fadeTimer.destroy();
+            dialog.visible = false;
+            dialog.destroy();
         },
     };
 }

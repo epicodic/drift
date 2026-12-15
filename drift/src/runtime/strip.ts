@@ -719,6 +719,14 @@ export class Strip {
         return this.registry.isEmpty();
     }
 
+    /** Teardown when Drift stops or this strip's stack is pruned: disconnects every tile's window signals and
+     * stops this strip's animation, motion and dwell ticks. Moves no window; a running animation stops at its
+     * last written frame. */
+    dispose(): void {
+        this.registry.destroyAll();
+        this.ticker.stopAll();
+    }
+
     /** Toggles `skipTaskbar` on every window currently in this strip — used while paging strips,
      * so an inactive strip's windows don't clutter the taskbar (docs:
      * 2026-09-01-row-navigation-design). */

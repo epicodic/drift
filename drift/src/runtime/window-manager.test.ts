@@ -187,6 +187,49 @@ describe('WindowManager', () => {
         expect(win.disconnectDesktops).toHaveBeenCalledTimes(1);
         expect(sm.remove).toHaveBeenCalledWith(win.win, false);
     });
+
+    it('dispose disconnects every managed window without removing it or touching marks', () => {
+        const sm = fakeStripManager();
+        const marks = createMemoryWindowMarks();
+        const manager = new WindowManager(sm.manager, fakeSettings(), marks);
+        const one = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
+        const two = fakeWin('w2', { assignment: { activity: 'a', desktop: 'd1' } });
+        manager.addWindow(one.win);
+        manager.addWindow(two.win);
+        const markCalls = (['add', 'remove', 'forgetWindow', 'retainOnly', 'batch'] as const).map((name) =>
+            vi.spyOn(marks, name),
+        );
+
+        expect(manager.dispose()).toBe(2);
+        expect(manager.dispose()).toBe(0);
+
+        for (const win of [one, two]) {
+            expect(win.disconnectActivities).toHaveBeenCalledTimes(1);
+            expect(win.disconnectDesktops).toHaveBeenCalledTimes(1);
+        }
+        expect(sm.remove).not.toHaveBeenCalled();
+        markCalls.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+    });
+
+    it('dispose keeps disconnecting the other windows when one disconnect throws', () => {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings(), createMemoryWindowMarks());
+        const one = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
+        const two = fakeWin('w2', { assignment: { activity: 'a', desktop: 'd1' } });
+        manager.addWindow(one.win);
+        manager.addWindow(two.win);
+        one.disconnectActivities.mockImplementation(() => {
+            throw new Error('gone');
+        });
+
+        expect(manager.dispose()).toBe(2);
+        expect(manager.dispose()).toBe(0);
+
+        expect(two.disconnectActivities).toHaveBeenCalledTimes(1);
+        expect(two.disconnectDesktops).toHaveBeenCalledTimes(1);
+        expect(one.disconnectActivities).toHaveBeenCalledTimes(1);
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining('disconnect failed'));
+    });
 });
 
 describe('WindowManager.activateWindow', () => {

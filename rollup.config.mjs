@@ -15,13 +15,13 @@ function typescriptPlugin() {
 }
 
 // The QML host (.build/drift/contents/ui/main.qml) imports this bundle and calls
-// `Drift.init(root, scriptUiDirUrl)` (docs §6.2). Rollup wraps the src/ module tree in
-// an IIFE assigned to `DriftBundle`; the footer re-exposes `init` as a top-level
-// function declaration, which is the form QML reliably exposes to `import "..." as
-// Drift` (matches the working Karousel build). The footer's own parameter list must be
-// kept in sync with `main.ts`'s `init` signature — extra call-site arguments are
-// silently dropped otherwise (confirmed live: this shim previously only declared
-// `root`, silently discarding `scriptUiDirUrl`).
+// `Drift.init(root, scriptUiDirUrl)` and `Drift.shutdown()` (docs §6.2). Rollup wraps the
+// src/ module tree in an IIFE assigned to `DriftBundle`; the footer re-exposes `init` and
+// `shutdown` as top-level function declarations, which is the form QML reliably exposes to
+// `import "..." as Drift` (matches the working Karousel build). Each footer function's
+// parameter list must match its export in `main.ts` — extra call-site arguments are
+// silently dropped otherwise (confirmed live: this shim previously only declared `root`,
+// silently discarding `scriptUiDirUrl`).
 const mainBundle = {
     input: 'drift/src/main.ts',
     output: {
@@ -29,7 +29,10 @@ const mainBundle = {
         format: 'iife',
         name: 'DriftBundle',
         intro: `const __DRIFT_VERSION__ = ${JSON.stringify(DRIFT_VERSION)};`,
-        footer: 'function init(root, scriptUiDirUrl) { return DriftBundle.init(root, scriptUiDirUrl); }',
+        footer: [
+            'function init(root, scriptUiDirUrl) { return DriftBundle.init(root, scriptUiDirUrl); }',
+            'function shutdown() { return DriftBundle.shutdown(); }',
+        ].join('\n'),
     },
     plugins: [typescriptPlugin()],
 };

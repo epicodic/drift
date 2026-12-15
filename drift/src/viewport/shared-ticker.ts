@@ -35,11 +35,24 @@ export class SharedTicker {
                 }
             },
             stop: () => {
-                this.callbacks.delete(id);
+                // An idle handle leaves the real timer alone: another ticker may share it.
+                if (!this.callbacks.delete(id)) {
+                    return;
+                }
                 if (this.callbacks.size === 0) {
                     this.timer.stop();
                 }
             },
         };
+    }
+
+    /** Stops every active handle at once. Touches the real timer only if a handle was active, so a
+     * ticker that shares its timer with others never stops their ticks while idle. */
+    stopAll(): void {
+        if (this.callbacks.size === 0) {
+            return;
+        }
+        this.callbacks.clear();
+        this.timer.stop();
     }
 }

@@ -94,6 +94,7 @@ interface FakeStrip {
     updateArea: ReturnType<typeof vi.fn>;
     adoptColumns: ReturnType<typeof vi.fn>;
     renderAdopted: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
 }
 
 function fakeStrip(): FakeStrip {
@@ -142,6 +143,7 @@ function fakeStrip(): FakeStrip {
         updateArea: vi.fn(),
         adoptColumns: vi.fn(),
         renderAdopted: vi.fn(() => ({ written: 1, inPlace: 1 })),
+        dispose: vi.fn(),
     };
     fns.adoptColumns.mockImplementation((row: AdoptionBuildRow) => {
         fns.windowIds.mockReturnValue(row.columns.flatMap((column) => column.tiles.map((tile) => tile.win.id)));
@@ -502,6 +504,16 @@ describe('StripStack', () => {
         expect(created[0].decreaseColumnWidth).toHaveBeenCalled();
         expect(created[0].increaseWindowHeight).toHaveBeenCalled();
         expect(created[0].decreaseWindowHeight).toHaveBeenCalled();
+    });
+
+    it('dispose disposes every strip and stops its own timers', () => {
+        const { stack, created, timer } = makeStack();
+
+        stack.dispose();
+        timer.fire();
+
+        created.forEach((fake) => expect(fake.dispose).toHaveBeenCalledTimes(1));
+        created.forEach((fake) => expect(fake.render).not.toHaveBeenCalled());
     });
 });
 
