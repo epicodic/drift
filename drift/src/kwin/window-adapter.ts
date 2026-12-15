@@ -4,7 +4,7 @@
 // Every state-changing call and handled signal is logged here (story 001, A4; ADR-2).
 
 import { Rect } from '../core/coordinates';
-import { logCall } from './boundary-log';
+import { logCall, logSignal } from './boundary-log';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -141,13 +141,21 @@ export class WindowAdapter {
     }
 
     onActivitiesChanged(handler: () => void): () => void {
-        this.window.activitiesChanged.connect(handler);
-        return () => this.window.activitiesChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('activitiesChanged', this, () => ({ activities: this.activities() }));
+            handler();
+        };
+        this.window.activitiesChanged.connect(wrapped);
+        return () => this.window.activitiesChanged.disconnect(wrapped);
     }
 
     onDesktopsChanged(handler: () => void): () => void {
-        this.window.desktopsChanged.connect(handler);
-        return () => this.window.desktopsChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('desktopsChanged', this, () => ({ desktops: this.desktops().map((desktop) => desktop.id) }));
+            handler();
+        };
+        this.window.desktopsChanged.connect(wrapped);
+        return () => this.window.desktopsChanged.disconnect(wrapped);
     }
 
     isInteractiveResize(): boolean {
@@ -159,36 +167,62 @@ export class WindowAdapter {
     }
 
     onInteractiveMoveResizeStarted(handler: () => void): () => void {
-        this.window.interactiveMoveResizeStarted.connect(handler);
-        return () => this.window.interactiveMoveResizeStarted.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('interactiveMoveResizeStarted', this, () => ({
+                move: this.isInteractiveMove(),
+                resize: this.isInteractiveResize(),
+                geom: this.frameGeometry(),
+            }));
+            handler();
+        };
+        this.window.interactiveMoveResizeStarted.connect(wrapped);
+        return () => this.window.interactiveMoveResizeStarted.disconnect(wrapped);
     }
 
     onInteractiveMoveResizeFinished(handler: () => void): () => void {
-        this.window.interactiveMoveResizeFinished.connect(handler);
-        return () => this.window.interactiveMoveResizeFinished.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('interactiveMoveResizeFinished', this, () => ({ geom: this.frameGeometry() }));
+            handler();
+        };
+        this.window.interactiveMoveResizeFinished.connect(wrapped);
+        return () => this.window.interactiveMoveResizeFinished.disconnect(wrapped);
     }
 
     onFrameGeometryChanged(handler: (oldGeometry: Rect) => void): () => void {
         const wrapped = (oldGeometry: QRect): void => {
-            handler({
-                x: oldGeometry.x,
-                y: oldGeometry.y,
-                width: oldGeometry.width,
-                height: oldGeometry.height,
-            });
+            const old = { x: oldGeometry.x, y: oldGeometry.y, width: oldGeometry.width, height: oldGeometry.height };
+            logSignal('frameGeometryChanged', this, () => ({
+                old,
+                new: this.frameGeometry(),
+                move: this.isInteractiveMove(),
+                resize: this.isInteractiveResize(),
+                fullScreen: this.isFullScreen(),
+            }));
+            handler(old);
         };
         this.window.frameGeometryChanged.connect(wrapped);
         return () => this.window.frameGeometryChanged.disconnect(wrapped);
     }
 
     onMinimizedChanged(handler: () => void): () => void {
-        this.window.minimizedChanged.connect(handler);
-        return () => this.window.minimizedChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('minimizedChanged', this, () => ({ minimized: this.isMinimized() }));
+            handler();
+        };
+        this.window.minimizedChanged.connect(wrapped);
+        return () => this.window.minimizedChanged.disconnect(wrapped);
     }
 
     onFullScreenChanged(handler: () => void): () => void {
-        this.window.fullScreenChanged.connect(handler);
-        return () => this.window.fullScreenChanged.disconnect(handler);
+        const wrapped = (): void => {
+            logSignal('fullScreenChanged', this, () => ({
+                fullScreen: this.isFullScreen(),
+                geom: this.frameGeometry(),
+            }));
+            handler();
+        };
+        this.window.fullScreenChanged.connect(wrapped);
+        return () => this.window.fullScreenChanged.disconnect(wrapped);
     }
 
     /** Makes this the workspace's active window (real KWin/keyboard focus, not just Drift's

@@ -44,6 +44,28 @@ function createWindow(overrides: Partial<Window> = {}): Window {
     } as Window;
 }
 
+interface FakeSignal<Args extends unknown[]> {
+    connect(handler: (...args: Args) => void): void;
+    disconnect(handler: (...args: Args) => void): void;
+    fire(...args: Args): void;
+    readonly handlers: Array<(...args: Args) => void>;
+}
+
+function fakeSignal<Args extends unknown[] = []>(): FakeSignal<Args> {
+    const handlers: Array<(...args: Args) => void> = [];
+    return {
+        handlers,
+        connect: (handler) => void handlers.push(handler),
+        disconnect: (handler) => {
+            const index = handlers.indexOf(handler);
+            if (index >= 0) {
+                handlers.splice(index, 1);
+            }
+        },
+        fire: (...args) => handlers.slice().forEach((handler) => handler(...args)),
+    };
+}
+
 describe('WindowAdapter.isTileable', () => {
     it('rejects transient windows', () => {
         const window = createWindow({ transient: true });
@@ -345,6 +367,100 @@ describe('boundary logging of writes', () => {
         });
         new WindowAdapter(window).setKeepAbove(true);
         expect(events).toEqual(['write:keepAbove=true']);
+        expect(identityReads).toBe(0);
+    });
+});
+
+describe('boundary logging of window signals', () => {
+    let events: string[];
+
+    beforeEach(() => {
+        events = [];
+        startLog({
+            enabled: true,
+            version: '0',
+            sink: { write: (e: LogEntry) => void events.push(`log:${e.message}`) },
+        });
+        events = [];
+    });
+
+    afterEach(() => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+    });
+
+    const ID = 'win=w1 class=konsole title="shell"';
+
+    function signalWindow(): { window: Window; signals: Record<string, FakeSignal<unknown[]>> } {
+        const signals = {
+            frameGeometryChanged: fakeSignal<unknown[]>(),
+            minimizedChanged: fakeSignal<unknown[]>(),
+            fullScreenChanged: fakeSignal<unknown[]>(),
+            activitiesChanged: fakeSignal<unknown[]>(),
+            desktopsChanged: fakeSignal<unknown[]>(),
+            interactiveMoveResizeStarted: fakeSignal<unknown[]>(),
+            interactiveMoveResizeFinished: fakeSignal<unknown[]>(),
+        };
+        const window = createWindow({
+            internalId: 'w1',
+            resourceClass: 'konsole',
+            caption: 'shell',
+            frameGeometry: { x: 10, y: 20, width: 300, height: 400 } as QRect,
+            activities: ['act-1', 'act-2'],
+            desktops: [{ id: 'd1', name: 'One' }],
+            move: true,
+            resize: false,
+            minimized: true,
+            fullScreen: false,
+            ...(signals as unknown as Partial<Window>),
+        });
+        return { window, signals };
+    }
+
+    it('logs frameGeometryChanged with old and new geometry before the handler', () => {
+        const { window, signals } = signalWindow();
+        new WindowAdapter(window).onFrameGeometryChanged((old) => events.push(`handler:${old.width}`));
+        signals.frameGeometryChanged.fire({ x: 0, y: 0, width: 200, height: 400 });
+        expect(events).toEqual([
+            `log:signal frameGeometryChanged ${ID} old=0,0,200,400 new=10,20,300,400 move=true resize=false fullScreen=false`,
+            'handler:200',
+        ]);
+    });
+
+    it.each([
+        ['onMinimizedChanged', 'minimizedChanged', 'minimized=true'],
+        ['onFullScreenChanged', 'fullScreenChanged', 'fullScreen=false geom=10,20,300,400'],
+        ['onActivitiesChanged', 'activitiesChanged', 'activities=[act-1,act-2]'],
+        ['onDesktopsChanged', 'desktopsChanged', 'desktops=[d1]'],
+        ['onInteractiveMoveResizeStarted', 'interactiveMoveResizeStarted', 'move=true resize=false geom=10,20,300,400'],
+        ['onInteractiveMoveResizeFinished', 'interactiveMoveResizeFinished', 'geom=10,20,300,400'],
+    ] as const)('%s logs %s with its values before the handler', (method, signal, fields) => {
+        const { window, signals } = signalWindow();
+        new WindowAdapter(window)[method](() => events.push('handler'));
+        signals[signal].fire();
+        expect(events).toEqual([`log:signal ${signal} ${ID} ${fields}`, 'handler']);
+    });
+
+    it('disconnects the wrapper it connected', () => {
+        const { window, signals } = signalWindow();
+        const disconnect = new WindowAdapter(window).onMinimizedChanged(() => {});
+        expect(signals.minimizedChanged.handlers).toHaveLength(1);
+        disconnect();
+        expect(signals.minimizedChanged.handlers).toHaveLength(0);
+    });
+
+    it('calls the handler without logging or reading identity when off', () => {
+        startLog({ enabled: false, version: '0', sink: DISCARDING_LOG_SINK });
+        const { window, signals } = signalWindow();
+        let identityReads = 0;
+        Object.defineProperty(window, 'caption', {
+            get: () => {
+                identityReads += 1;
+                return 'shell';
+            },
+        });
+        new WindowAdapter(window).onFrameGeometryChanged(() => events.push('handler'));
+        signals.frameGeometryChanged.fire({ x: 0, y: 0, width: 1, height: 1 });
+        expect(events).toEqual(['handler']);
         expect(identityReads).toBe(0);
     });
 });
