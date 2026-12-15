@@ -4,6 +4,7 @@
 
 import { formatSnapshot } from '../core/debug-format';
 import { debug, isLogEnabled } from '../debug';
+import { readOr } from '../debug/log-format';
 import { buildUntiledSnapshot, tiledWindowIds } from '../debug/snapshot';
 import type { SnapshotTrigger, StackSnapshot } from '../debug/snapshot';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
@@ -27,6 +28,6 @@ export function logStateSnapshot(
         const untiled = buildUntiledSnapshot(workspace.windowList(), tiledWindowIds(stacks));
         debug(formatSnapshot({ trigger, stacks, untiled }));
     } catch (error) {
-        debug(`snapshot trigger=${trigger} failed: ${String(error)}`);
+        debug(`snapshot trigger=${trigger} failed: ${readOr(() => String(error))}`);
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatFields, formatWindow, windowFields } from '../debug/log-format';
+import { formatFields, windowFields } from '../debug/log-format';
 import type { RowSnapshot, StateSnapshot, TileSnapshot } from '../debug/snapshot';
 import { formatSnapshot } from './debug-format';
 
@@ -67,8 +67,11 @@ describe('formatSnapshot', () => {
                 'stack activity=act desktop=desk activeRow=0',
                 'row=0 active=true offset=120 target=100 offsetY=0 focused=3',
                 'col=3 width=960 hidden=false',
-                `tile=1 ${formatWindow(W)} virtual=0,0,960,1040 real=? hidden=false parked=false fullscreen=false parent=none`,
-                `untiled kind=transient ${formatWindow(P)} real=4,5,6,7 minimized=false ${formatFields(windowFields('parent', W))}`,
+                'tile=1 win={w1} class=org.kde.konsole title="a | \\"b\\""' +
+                    ' virtual=0,0,960,1040 real=? hidden=false parked=false fullscreen=false parent=none',
+                'untiled kind=transient win={p1} class=org.kde.dolphin title="Files"' +
+                    ' real=4,5,6,7 minimized=false parent={w1} parentClass=org.kde.konsole' +
+                    ' parentTitle="a | \\"b\\""',
             ].join(' | '),
         );
     });

@@ -213,8 +213,9 @@ describe('Strip', () => {
         expect(tiles.every((tile) => tile.parked)).toBe(true);
         expect(tiles.map((tile) => tile.real)).toEqual([w1.adapter.frameGeometry(), w2.adapter.frameGeometry()]);
         expect(tiles.every((tile) => !tile.hidden && !tile.fullScreen)).toBe(true);
-        expect(typeof row.offset).toBe('number');
-        expect(typeof row.targetOffset).toBe('number');
+        // the viewport has not ticked yet; it is animating toward the revealed second column
+        expect(row.offset).toBe(0);
+        expect(row.targetOffset).toBe(328);
         expect(row.offsetY).toBe(0);
 
         w1.minimize();

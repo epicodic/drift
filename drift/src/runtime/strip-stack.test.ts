@@ -229,6 +229,16 @@ describe('StripStack snapshot triggers', () => {
         expect(calls).toEqual([]);
     });
 
+    it('records nothing when activating a window already in the active row', () => {
+        const { stack, calls } = recordingStack();
+        const win = fakeWin('w1');
+        stack.addWindow(win);
+
+        stack.activateWindow(win);
+
+        expect(calls).toEqual([]);
+    });
+
     it('moveWindowToStripBelow records after only once the window has been added to the new row', () => {
         const { stack, created, calls } = recordingStack();
         created[0].detachFocusedTile.mockReturnValue(fakeWin('w1'));

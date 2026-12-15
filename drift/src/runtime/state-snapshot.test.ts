@@ -60,6 +60,23 @@ function stackWithTile(id: string): StackSnapshot {
 }
 
 describe('logStateSnapshot', () => {
+    it('logs a failure line even when the thrown value cannot be stringified', () => {
+        const hostile = {
+            toString() {
+                throw new Error('no string');
+            },
+        };
+        const source = {
+            snapshotStacks: (): StackSnapshot[] => {
+                throw hostile;
+            },
+        };
+
+        expect(() => logStateSnapshot('start', source, { windowList: () => [] })).not.toThrow();
+        expect(entries).toHaveLength(2);
+        expect(entries[1].message).toMatch(/^snapshot trigger=start failed:/);
+    });
+
     it('logs one snapshot entry after the start entry', () => {
         logStateSnapshot('start', { snapshotStacks: () => [] }, { windowList: () => [] });
         expect(entries).toHaveLength(2);
@@ -76,7 +93,6 @@ describe('logStateSnapshot', () => {
         const message = entries[entries.length - 1].message;
         expect(message).toContain('untiled kind=transient win={p}');
         expect(message.split('win={t}')).toHaveLength(2);
-        expect(message.split('win={t}')[1]).not.toContain('untiled kind=transient win={t}');
     });
 
     it('logs a failure line instead of throwing', () => {
