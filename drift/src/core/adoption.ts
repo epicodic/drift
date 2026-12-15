@@ -176,6 +176,7 @@ function inferStack(group: StackGroup, area: Rect): AdoptedStack {
 /**
  * Infers, per activity and desktop, the rows, columns and stacks of already-open windows from their
  * geometry (REQ-4 to REQ-7). Stacks come in order of first appearance; the input is not mutated.
+ * All frame and area coordinates and sizes must be finite numbers.
  */
 export function inferAdoption(windows: readonly AdoptionWindow[], area: Rect): AdoptedStack[] {
     return groupByStack(windows).map((group) => inferStack(group, area));

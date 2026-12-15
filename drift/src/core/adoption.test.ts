@@ -131,7 +131,7 @@ describe('inferAdoption column order and width (REQ-5)', () => {
     });
 
     it('breaks equal left edges by top edge, then id', () => {
-        // horizontally disjoint widths are irrelevant here: zero-width frames never overlap anything
+        // zero-width frames never overlap, so each window forms its own column and only the sort order shows
         const result = layout([win('z', 100, 300, 0, 100), win('y', 100, 100, 0, 100), win('x', 100, 100, 0, 100)]);
         expect(result[0]?.rows[0]?.columns).toEqual([['x'], ['y'], ['z']]);
     });
@@ -197,6 +197,17 @@ describe('inferAdoption stacks (REQ-6)', () => {
             win('low', 700, 500, 800, 400),
         ]);
         expect(result[0]?.rows[0]?.columns).toEqual([['left'], ['right', 'low']]);
+    });
+
+    it('joins the leftmost column when horizontal overlaps tie', () => {
+        // left 0..800 and right 600..1400 overlap both ways, so they are separate columns;
+        // low spans 600..800, overlaps both by 200, and is taken after right (same left edge, lower top)
+        const result = layout([
+            win('left', 0, 50, 800, 400),
+            win('right', 600, 50, 800, 400),
+            win('low', 600, 500, 200, 400),
+        ]);
+        expect(result[0]?.rows[0]?.columns).toEqual([['left', 'low'], ['right']]);
     });
 
     it('stacks only within a row band', () => {

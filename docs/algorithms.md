@@ -155,8 +155,9 @@ Unlike focus-driven reveals and align-cycle, this is deliberately unclamped: the
 Windows are grouped per activity and desktop.
 A window's row is the band of the row-spacing area height that contains its centre, counted from the visible area: 0 visible, negative above, positive below.
 A centre on a band edge belongs to the lower band, and bands without windows produce no row.
-Within a row, windows are taken by left edge, then top edge.
+Within a row, windows are taken by left edge, then top edge, then id.
 Each joins the column whose horizontal span (the union of its members' spans) it overlaps most, provided it overlaps no member vertically; otherwise it starts a new column.
+Ties go to the leftmost column.
 Edges that only touch do not overlap.
 Columns keep the widest member's width, tiles keep their frame heights and are ordered top to bottom.
 The active row is the band of the active window, or the visible band when no adopted window is active.
