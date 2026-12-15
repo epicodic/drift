@@ -131,6 +131,7 @@ function toBuildRow(
         for (const tile of column.tiles) {
             const win = byId.get(tile.windowId);
             if (win === undefined) {
+                // Guards against an inference result naming a window that is not in the window list.
                 debug(`adoption: no window for id ${tile.windowId}, skipped`);
                 continue;
             }

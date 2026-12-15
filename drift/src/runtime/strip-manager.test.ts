@@ -427,8 +427,21 @@ describe('StripManager.adopt', () => {
         const { manager, created } = makeManager();
         manager.stripStackFor('a', 'd1');
         created[0].adopt.mockReturnValue(null);
+        created[0].stripIndexOf.mockReturnValue(null);
 
         expect(manager.adopt([buildStack('d1', 'w1')])).toEqual({ written: 0, inPlace: 0 });
         expect(manager.ownerOf('w1')).toBeNull();
+    });
+
+    it('records owners of windows a failing build already placed', () => {
+        const { manager, created } = makeManager();
+        manager.stripStackFor('a', 'd1');
+        created[0].adopt.mockImplementation(() => {
+            throw new Error('render failed');
+        });
+        created[0].stripIndexOf.mockImplementation((id: string) => (id === 'w1' ? 0 : null));
+
+        expect(() => manager.adopt([buildStack('d1', 'w1')])).toThrow('render failed');
+        expect(manager.ownerOf('w1')).toBe('a|d1');
     });
 });

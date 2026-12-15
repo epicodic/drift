@@ -424,6 +424,7 @@ export class Strip {
         let focus: TileLocation | null = null;
         for (const spec of row.columns) {
             if (spec.tiles.length === 0) {
+                // Guards against an empty column in the build input; adoption drops those before here.
                 continue;
             }
             const column = this.grid.addColumn(Math.round(spec.width));
