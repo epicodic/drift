@@ -113,3 +113,21 @@ describe('ColumnRegistry', () => {
         expect(registry.windows()).toHaveLength(2);
     });
 });
+
+describe('ColumnRegistry.destroyAll', () => {
+    it('disconnects every tile and forgets every registration', () => {
+        const registry = new ColumnRegistry();
+        const disconnects = [vi.fn(), vi.fn(), vi.fn()];
+        disconnects.forEach((disconnect, index) => {
+            const signals = new SignalManager();
+            signals.add(disconnect);
+            registry.set(index < 2 ? 1 : 2, index, { id: `w${index}` } as WindowAdapter, signals);
+        });
+
+        registry.destroyAll();
+        registry.destroyAll();
+
+        disconnects.forEach((disconnect) => expect(disconnect).toHaveBeenCalledTimes(1));
+        expect(registry.isEmpty()).toBe(true);
+    });
+});

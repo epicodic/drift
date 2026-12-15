@@ -1202,6 +1202,31 @@ describe('Strip', () => {
         // New area origin (100, 200) plus the same left/top margins (30, 10).
         expect(win.setFrameGeometry).toHaveBeenCalledWith(expect.objectContaining({ x: 130, y: 210, height: 970 }));
     });
+
+    it('dispose disconnects every tile signal and stops its timers without writing geometry', () => {
+        const timer = fakeTimer();
+        const strip = new Strip(AREA, SETTINGS, timer, fakeWorkspaceAdapter());
+        const one = fakeWindow('w1');
+        const two = fakeWindow('w2');
+        strip.addWindow(one.adapter);
+        strip.addWindow(two.adapter);
+        one.setFrameGeometry.mockClear();
+        two.setFrameGeometry.mockClear();
+
+        strip.dispose();
+        timer.fire();
+        strip.dispose();
+
+        for (const win of [one, two]) {
+            expect(win.disconnects.frameGeometry).toHaveBeenCalledTimes(2);
+            expect(win.disconnects.minimized).toHaveBeenCalledTimes(1);
+            expect(win.disconnects.fullScreen).toHaveBeenCalledTimes(1);
+            expect(win.disconnects.moveStarted).toHaveBeenCalledTimes(1);
+            expect(win.disconnects.moveFinished).toHaveBeenCalledTimes(2);
+            expect(win.setFrameGeometry).not.toHaveBeenCalled();
+        }
+        expect(strip.isEmpty()).toBe(true);
+    });
 });
 
 describe('Strip — stack motion animation', () => {

@@ -42,4 +42,14 @@ export class SharedTicker {
             },
         };
     }
+
+    /** Stops every active handle at once. Touches the real timer only if a handle was active, so a
+     * ticker that shares its timer with others never stops their ticks while idle. */
+    stopAll(): void {
+        if (this.callbacks.size === 0) {
+            return;
+        }
+        this.callbacks.clear();
+        this.timer.stop();
+    }
 }

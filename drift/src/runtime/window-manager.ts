@@ -114,6 +114,17 @@ export class WindowManager {
         this.stripManager.remove(win, refocusRow);
     }
 
+    /** Teardown when Drift stops: disconnects every managed window's signals. Unlike `removeWindow` it
+     * keeps the window where it is and touches no mark. Returns how many windows it released. */
+    dispose(): number {
+        const count = this.unsubscribeByWindow.size;
+        for (const unsubscribe of this.unsubscribeByWindow.values()) {
+            unsubscribe();
+        }
+        this.unsubscribeByWindow.clear();
+        return count;
+    }
+
     /** Returns whether `win` was actually a Drift-managed window — used to gate the
      * focus-flash highlight to managed windows only (docs:
      * 2026-09-05-focus-flash-highlight-design). */

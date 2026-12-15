@@ -214,12 +214,20 @@ export class StripManager {
         }
     }
 
+    /** Teardown when Drift stops: disposes every strip stack. Moves no window and touches no mark. */
+    dispose(): void {
+        for (const stack of this.stacks.values()) {
+            stack.dispose();
+        }
+    }
+
     prune(validActivities: ReadonlySet<string>, validDesktops: ReadonlySet<string>): void {
         for (const key of Array.from(this.stacks.keys())) {
             const [activity, desktop] = key.split('|');
             if (validActivities.has(activity) && validDesktops.has(desktop)) {
                 continue;
             }
+            this.stacks.get(key)?.dispose();
             this.stacks.delete(key);
             for (const [windowId, owner] of Array.from(this.ownerByWindow)) {
                 if (owner === key) {

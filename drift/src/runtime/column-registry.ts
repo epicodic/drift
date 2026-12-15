@@ -112,4 +112,14 @@ export class ColumnRegistry {
         }
         this.byColumn.delete(columnId);
     }
+
+    /** Disconnects every tile's signals and forgets every registration; for teardown when Drift stops. */
+    destroyAll(): void {
+        for (const tiles of this.byColumn.values()) {
+            for (const entry of tiles.values()) {
+                entry.signals.destroy();
+            }
+        }
+        this.byColumn.clear();
+    }
 }

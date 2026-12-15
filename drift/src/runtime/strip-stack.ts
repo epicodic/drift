@@ -162,6 +162,16 @@ export class StripStack {
     }
 
     /** The row (strip index) `windowId` lives in, or null if this stack doesn't own it. */
+    /** Teardown when Drift stops or this stack is pruned: disposes every strip and stops the stack's own
+     * vertical animation and edge dwell ticks. Moves no window. */
+    dispose(): void {
+        this.endEdgeWatch();
+        for (const strip of this.strips.values()) {
+            strip.dispose();
+        }
+        this.ticker.stopAll();
+    }
+
     stripIndexOf(windowId: string): number | null {
         return this.stripByWindow.get(windowId) ?? null;
     }
