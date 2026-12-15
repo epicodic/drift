@@ -15,6 +15,7 @@ import { createMemoryWindowMarks } from '../core/window-marks';
 import type { WindowMarks } from '../core/window-marks';
 import type { ColumnAlign } from '../core/window-rules';
 import type { Settings } from '../config/settings';
+import { debug } from '../debug';
 import type { StackSnapshot } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
@@ -23,6 +24,7 @@ import { Animator, type Timer } from '../viewport/animator';
 import { DwellTimer } from '../utils/dwell-timer';
 import { ANIMATION_TICK_MS, SharedTicker } from '../viewport/shared-ticker';
 import { NOOP_PULL_INDICATOR, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
+import type { AdoptionBuildRow, AdoptionRenderCount } from './adoption-build';
 import { Strip, type StripDragHooks } from './strip';
 import type { SnapshotLogger } from './state-snapshot';
 import { TransientLinks } from './transient-links';
@@ -82,6 +84,48 @@ export class StripStack {
         this.marks.remove(win.id, 'skipTaskbar');
         this.activeStrip().addWindow(win, false, this.stripDragHooks());
         this.stripByWindow.set(win.id, this.activeStripIndex);
+    }
+
+    /** Builds adopted rows in one pass: no focus, reveal, row-switch OSD, snapshot or animation. Marks
+     * follow the rows as after a switch (one batch). Each row renders once at its resting offset.
+     * Returns the write counts, or null when the stack already holds windows (then nothing is built). */
+    adopt(rows: readonly AdoptionBuildRow[], activeRow: number): AdoptionRenderCount | null {
+        if (this.stripByWindow.size > 0) {
+            debug('adoption: stack not empty, skipped');
+            return null;
+        }
+        const hooks = this.stripDragHooks();
+        for (const row of rows) {
+            this.strip(row.index).adoptColumns(row, hooks);
+            for (const column of row.columns) {
+                for (const tile of column.tiles) {
+                    this.stripByWindow.set(tile.win.id, row.index);
+                }
+            }
+        }
+        this.strip(activeRow);
+        this.verticalAnimator.stop();
+        this.activeStripIndex = activeRow;
+        this.cameraY = activeRow * this.area.height;
+        if (!rows.some((row) => row.index === 0)) {
+            this.pruneIfEmpty(0);
+        }
+        this.marks.batch(() => {
+            for (const [index, strip] of this.strips) {
+                if (index === activeRow) {
+                    this.showRow(strip);
+                } else {
+                    this.hideRow(strip);
+                }
+            }
+        });
+        const count: AdoptionRenderCount = { written: 0, inPlace: 0 };
+        for (const [index, strip] of this.strips) {
+            const rowCount = strip.renderAdopted(this.restingOffset(this.cameraY, index));
+            count.written += rowCount.written;
+            count.inPlace += rowCount.inPlace;
+        }
+        return count;
     }
 
     setFocusedColumnWidth(width: number): void {

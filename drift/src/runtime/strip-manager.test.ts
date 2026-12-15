@@ -6,6 +6,7 @@ import type { SnapshotTrigger } from '../debug/snapshot';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
 import type { Timer } from '../viewport/animator';
+import type { AdoptionBuildStack } from './adoption-build';
 import type { StripStack } from './strip-stack';
 import { StripManager, type StripStackFactory } from './strip-manager';
 
@@ -34,6 +35,7 @@ interface FakeStripStack {
     updateArea: ReturnType<typeof vi.fn>;
     snapshotStack: ReturnType<typeof vi.fn>;
     stripIndexOf: ReturnType<typeof vi.fn>;
+    adopt: ReturnType<typeof vi.fn>;
 }
 
 function fakeStripStack(): FakeStripStack {
@@ -51,6 +53,7 @@ function fakeStripStack(): FakeStripStack {
         rows: [],
     }));
     const stripIndexOf = vi.fn<(windowId: string) => number | null>(() => 0);
+    const adopt = vi.fn(() => ({ written: 1, inPlace: 2 }));
     const stack = {
         addWindow,
         removeWindow,
@@ -61,6 +64,7 @@ function fakeStripStack(): FakeStripStack {
         updateArea,
         snapshotStack,
         stripIndexOf,
+        adopt,
     } as unknown as StripStack;
     return {
         stack,
@@ -73,6 +77,7 @@ function fakeStripStack(): FakeStripStack {
         updateArea,
         snapshotStack,
         stripIndexOf,
+        adopt,
     };
 }
 
@@ -384,5 +389,46 @@ describe('StripManager.applyRuleOverrides', () => {
 
         expect(created[0].setFocusedColumnWidth).toHaveBeenCalledWith(900);
         expect(created[0].alignFocusedColumn).toHaveBeenCalledWith('left');
+    });
+});
+
+describe('StripManager.adopt', () => {
+    function buildStack(desktop: string, id: string): AdoptionBuildStack {
+        return {
+            activity: 'a',
+            desktop,
+            activeRow: 0,
+            rows: [
+                {
+                    index: 0,
+                    focusWindowId: null,
+                    columns: [{ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] }],
+                },
+            ],
+        };
+    }
+
+    it('routes each stack to its strip stack and records owners', () => {
+        const { manager, created } = makeManager();
+        const first = buildStack('d1', 'w1');
+        const second = buildStack('d2', 'w2');
+
+        const count = manager.adopt([first, second]);
+
+        expect(created).toHaveLength(2);
+        expect(created[0].adopt).toHaveBeenCalledWith(first.rows, 0);
+        expect(created[1].adopt).toHaveBeenCalledWith(second.rows, 0);
+        expect(manager.ownerOf('w1')).toBe('a|d1');
+        expect(manager.ownerOf('w2')).toBe('a|d2');
+        expect(count).toEqual({ written: 2, inPlace: 4 });
+    });
+
+    it('records no owner for a skipped stack', () => {
+        const { manager, created } = makeManager();
+        manager.stripStackFor('a', 'd1');
+        created[0].adopt.mockReturnValue(null);
+
+        expect(manager.adopt([buildStack('d1', 'w1')])).toEqual({ written: 0, inPlace: 0 });
+        expect(manager.ownerOf('w1')).toBeNull();
     });
 });
