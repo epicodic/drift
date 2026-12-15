@@ -473,9 +473,8 @@ export function registerDragReorder(
         settleStackTarget(location, target, PHANTOM_KEY);
     };
 
-    // TEMPORARY DEBUG INSTRUMENTATION: writes to the OSD debug console (enable
-    // debugConsoleEnabled in the settings dialog's Debug tab). Remove once no further
-    // live-testing rounds are needed.
+    // TEMPORARY DEBUG INSTRUMENTATION: written to the diagnostic log via debug().
+    // Remove once no further live-testing rounds are needed.
     function tick(): void {
         try {
             tickInner();

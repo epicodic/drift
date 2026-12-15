@@ -1,6 +1,4 @@
-// Builds the debug-console snapshot structures from a strip's live state. Extracted
-// verbatim from the debugRows()/debugCamera() closures that used to sit inside main.ts's
-// init(), keeping presentation out of the orchestration layer.
+// Builds the tiling-state structures used for diagnostic snapshots.
 
 import type { CameraDebugState, WindowDebugRow } from '../core/debug-format';
 import type { Grid } from '../core/grid';

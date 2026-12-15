@@ -40,7 +40,7 @@ $(NPM_INSTALL_STAMP): package.json package-lock.json
 	npm install --no-audit --no-fund
 	@touch $(NPM_INSTALL_STAMP)
 
-$(MAIN_JS) $(GEN_MAIN_XML_JS) $(GEN_SHORTCUTS_JS) &: $(TS_SOURCES) | npm-install
+$(MAIN_JS) $(GEN_MAIN_XML_JS) $(GEN_SHORTCUTS_JS) &: $(TS_SOURCES) drift/metadata.json | npm-install
 	$(NPM_BIN)/rollup -c
 
 $(MAIN_XML): $(GEN_MAIN_XML_JS)

@@ -385,7 +385,7 @@ export class Grid {
         return result === null ? null : { fromTileId, toColumnId: result.toColumnId, toTileId: result.toTileId };
     }
 
-    /** Raw internal state for the debug console (docs §8) — not used by layout logic. */
+    /** Raw internal state for diagnostics — not used by layout logic. */
     debugState(): GridDebugState {
         return {
             focusedColumnId: this.focusedColumnId,

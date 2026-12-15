@@ -3,7 +3,6 @@
 // Untestable without a live compositor (docs §8) — kept deliberately thin.
 
 import { Rect } from '../core/coordinates';
-import { DEBUG_CONSOLE_WINDOW_TITLE } from './debug-console';
 import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
@@ -54,7 +53,6 @@ export class WindowAdapter {
             !this.window.skipTaskbar &&
             !this.window.onScreenDisplay &&
             !this.window.deleted &&
-            this.window.caption !== DEBUG_CONSOLE_WINDOW_TITLE &&
             this.window.caption !== MINIMAP_OVERLAY_WINDOW_TITLE &&
             this.window.caption !== FOCUS_FLASH_OVERLAY_WINDOW_TITLE &&
             this.window.caption !== STRIP_OSD_WINDOW_TITLE

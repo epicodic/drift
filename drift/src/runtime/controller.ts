@@ -5,7 +5,6 @@
 import type { Settings } from '../config/settings';
 import { rectsEqualRounded, type Rect } from '../core/coordinates';
 import { debug } from '../debug';
-import { createDebugConsole } from '../kwin/debug-console';
 import { createFocusFlashOverlay, type FocusFlashOverlay } from '../kwin/focus-flash-overlay';
 import { createMinimapOverlay, type MinimapOverlay } from '../kwin/minimap-overlay';
 import { createPullIndicatorOverlay, type PullIndicatorOverlay } from '../kwin/pull-indicator-overlay';
@@ -52,10 +51,6 @@ export class Controller {
         private readonly scriptUiDirUrl: string,
     ) {
         this.area = this.workspaceAdapter.workingArea();
-        // Create the debug console before the animation timer, matching the original init() order.
-        if (settings.debugConsoleEnabled) {
-            createDebugConsole(root);
-        }
         this.minimapOverlay = createMinimapOverlay(
             root,
             settings.minimapAutoHideMs,

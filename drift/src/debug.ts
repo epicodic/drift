@@ -1,50 +1,79 @@
-// A console.log-like debug channel: any module can call `debug(...)` without
-// knowing where the output ends up. `setDebugSink` wires it to a renderer
-// (e.g. the OSD overlay in kwin/debug-console.ts).
+/**
+ * Drift's single diagnostic log channel. Any module produces entries through `debug()`; a sink injected
+ * at Drift start (`kwin/log-sink.ts`) stores them. Pure: no KWin access, no knowledge of the store.
+ * While logging is off, entries are discarded before any formatting, clock read or sink call.
+ */
 
-export type DebugSink = (text: string) => void;
-
-const MAX_LINES = 50;
-
-let sink: DebugSink | null = null;
-const lines: string[] = [];
-let state = '';
-
-export function setDebugSink(newSink: DebugSink | null): void {
-    sink = newSink;
-    notify();
+/** One diagnostic log entry. */
+export interface LogEntry {
+    /** Position within the current Drift start, from 1; the start entry is 1. */
+    readonly sequence: number;
+    /** Wall-clock time in milliseconds since the Unix epoch. */
+    readonly time: number;
+    readonly message: string;
 }
 
+/** Stores entries. `write` is synchronous: the entry is stored when it returns. */
+export interface LogSink {
+    write(entry: LogEntry): void;
+}
+
+export interface LogOptions {
+    readonly enabled: boolean;
+    /** Drift's version, named in the start entry. */
+    readonly version: string;
+    readonly sink: LogSink;
+    /** Wall clock in ms since the Unix epoch; defaults to `Date.now()`. */
+    readonly now?: () => number;
+}
+
+/** Sink that drops every entry. */
+export const DISCARDING_LOG_SINK: LogSink = {
+    write(entry: LogEntry): void {
+        void entry;
+    },
+};
+
+function systemNow(): number {
+    return Date.now();
+}
+
+let enabled = false;
+let sink: LogSink = DISCARDING_LOG_SINK;
+let now: () => number = systemNow;
+let sequence = 0;
+
+/** Configures the channel for this Drift start and, when enabled, writes the start entry. */
+export function startLog(options: LogOptions): void {
+    enabled = options.enabled;
+    sink = options.sink;
+    now = options.now === undefined ? systemNow : options.now;
+    sequence = 0;
+    debug(`Drift ${options.version} started`);
+}
+
+/** Whether entries are recorded; lets callers skip building expensive messages. */
+export function isLogEnabled(): boolean {
+    return enabled;
+}
+
+/** Produces one log entry. Never throws; failures are silent. */
 export function debug(...args: unknown[]): void {
-    lines.push(formatArgs(args));
-    if (lines.length > MAX_LINES) {
-        lines.shift();
-    }
-    notify();
-}
-
-/** A single always-current snapshot (e.g. live tiling state), shown above the log — replaced, not appended. */
-export function setDebugState(text: string): void {
-    state = text;
-    notify();
-}
-
-/** Clears the buffer and state, and detaches the sink. Exists mainly for test isolation. */
-export function resetDebugBuffer(): void {
-    lines.length = 0;
-    state = '';
-    sink = null;
-}
-
-function notify(): void {
-    if (sink === null) {
+    if (!enabled) {
         return;
     }
-    if (state === '') {
-        sink(lines.join('\n'));
-        return;
+    try {
+        const message = formatArgs(args);
+        sequence += 1;
+        sink.write({ sequence, time: now(), message });
+    } catch (error) {
+        void error;
     }
-    sink(lines.length > 0 ? `${state}\n\n${lines.join('\n')}` : state);
+}
+
+/** Canonical text form: `<ISO-8601 UTC with ms> #<sequence> <message>`. */
+export function formatLogEntry(entry: LogEntry): string {
+    return `${new Date(entry.time).toISOString()} #${entry.sequence} ${entry.message}`;
 }
 
 function formatArgs(args: unknown[]): string {

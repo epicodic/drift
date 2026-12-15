@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_WINDOW_RULES } from '../core/default-window-rules';
 import { DEFAULT_SETTINGS } from './settings';
+import { SETTINGS_DEFINITIONS } from './settings-definitions';
 
 describe('DEFAULT_SETTINGS', () => {
     it('uses Meta+Left and Meta+Right to focus the previous and next columns', () => {
@@ -137,8 +138,16 @@ describe('DEFAULT_SETTINGS', () => {
         expect(DEFAULT_SETTINGS.undockKeepAbove).toBe(true);
     });
 
-    it('disables the debug console by default', () => {
-        expect(DEFAULT_SETTINGS.debugConsoleEnabled).toBe(false);
+    it('turns diagnostic logging off by default', () => {
+        expect(DEFAULT_SETTINGS.loggingEnabled).toBe(false);
+    });
+
+    it('declares the logging switch for the generated kcfg', () => {
+        expect(SETTINGS_DEFINITIONS).toContainEqual({ name: 'loggingEnabled', type: 'Bool', default: false });
+    });
+
+    it('no longer defines the removed debug console setting', () => {
+        expect(SETTINGS_DEFINITIONS.map((definition) => definition.name)).not.toContain('debugConsoleEnabled');
     });
 
     it('uses Meta+Space to toggle floating', () => {

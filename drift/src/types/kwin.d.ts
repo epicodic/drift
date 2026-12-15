@@ -158,12 +158,6 @@ interface QmlDBusCall extends QmlObject {
     readonly failed: Signal<() => void>;
 }
 
-/** The dynamically-created debug console overlay (`Rectangle` root). */
-interface QmlDebugOverlay extends QmlObject {
-    lines: string;
-    visible: boolean;
-}
-
 /** The dynamically-created minimap overlay dialog. `strips`/`viewportBox` are plain
  * data (see `PanelStrip`/`PanelViewportBox` in `kwin/minimap-overlay.ts`), typed
  * loosely here since this file has no app-specific types (docs: 2026-09-01-minimap-design,
