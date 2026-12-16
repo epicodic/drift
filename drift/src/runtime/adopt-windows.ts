@@ -16,7 +16,7 @@ import type {
     AdoptionBuildTile,
 } from './adoption-build';
 import type { StripManager } from './strip-manager';
-import type { WindowManager } from './window-manager';
+import type { AdoptionAdmission, WindowManager } from './window-manager';
 
 export interface AdoptionDeps {
     readonly workspace: Pick<WorkspaceAdapter, 'windowList' | 'activeWindow'>;
@@ -50,8 +50,12 @@ export function adoptRunningWindows(deps: AdoptionDeps): void {
             toBuildStack(stack, byId, classified.rules, activeId, deps.area),
         );
         stacks.forEach(logStack);
-        const count = deps.stripManager.adopt(stacks);
-        deps.windowManager.clearStaleLayers(all);
+        let count: ReturnType<StripManager['adopt']>;
+        try {
+            count = deps.stripManager.adopt(stacks);
+        } finally {
+            deps.windowManager.clearStaleLayers(all);
+        }
         debug(`adoption: render written=${count.written} inPlace=${count.inPlace}`);
     });
 }
@@ -79,17 +83,7 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
         counts: { undocked: 0, floated: 0, ignored: 0 },
     };
     for (const win of all) {
-        const marked = undockMarked.has(win.id);
-        let admission = marked ? deps.windowManager.adoptUndocked(win) : deps.windowManager.admitForAdoption(win);
-        let undocked = marked && admission.kind !== 'ignored';
-        if (marked && admission.kind === 'ignored') {
-            // No longer tileable: it may still be a free-floating window, and the undock mark is stale.
-            admission = deps.windowManager.admitForAdoption(win);
-            if (admission.kind !== 'ignored') {
-                deps.marks.remove(win.id, 'undocked');
-            }
-            undocked = false;
-        }
+        const { admission, undocked, staleMarkDropped } = admitAtStart(win, undockMarked.has(win.id), deps);
         if (admission.kind === 'tile' || admission.kind === 'float') {
             result.candidates.push({
                 id: win.id,
@@ -113,9 +107,39 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
         } else if (admission.kind !== 'tile') {
             result.counts.ignored++;
         }
-        debug(`adoption: ${admission.kind} ${formatWindow(win)}`);
+        debug(`adoption: ${logKind(admission, undocked, staleMarkDropped)} ${formatWindow(win)}`);
     }
     return result;
+}
+
+interface StartAdmission {
+    readonly admission: AdoptionAdmission;
+    readonly undocked: boolean;
+    readonly staleMarkDropped: boolean;
+}
+
+/** Admits `win` for adoption. An undock-marked window that is no longer undockable falls back to plain admission
+ * (it may still be free-floating), and its stale undock mark is dropped. */
+function admitAtStart(win: WindowAdapter, marked: boolean, deps: AdoptionDeps): StartAdmission {
+    if (!marked) {
+        return { admission: deps.windowManager.admitForAdoption(win), undocked: false, staleMarkDropped: false };
+    }
+    const undockedAdmission = deps.windowManager.adoptUndocked(win);
+    if (undockedAdmission.kind !== 'ignored') {
+        return { admission: undockedAdmission, undocked: true, staleMarkDropped: false };
+    }
+    deps.marks.remove(win.id, 'undocked');
+    return { admission: deps.windowManager.admitForAdoption(win), undocked: false, staleMarkDropped: true };
+}
+
+function logKind(admission: AdoptionAdmission, undocked: boolean, staleMarkDropped: boolean): string {
+    if (admission.kind !== 'float') {
+        return admission.kind;
+    }
+    if (undocked) {
+        return 'undocked';
+    }
+    return staleMarkDropped ? 'float (stale undock mark dropped)' : 'float';
 }
 
 function toBuildStack(

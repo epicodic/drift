@@ -1492,6 +1492,20 @@ describe('StripStack free-floating windows', () => {
         expect(marks.has('f', 'skipTaskbar')).toBe(true);
     });
 
+    it('adopts a stack of floating windows only: prunes strip 0 and rests the window unparked', () => {
+        const marks = createMemoryWindowMarks();
+        const { stack } = makeStack({}, undefined, undefined, marks);
+        const f = floatingWin('f', { x: 100, y: 1100, width: 400, height: 300 });
+        const resting = { x: 100, y: 100, width: 400, height: 300 };
+
+        stack.adopt([{ index: 1, columns: [], focusWindowId: null, floating: [{ win: f.win, resting }] }], 1);
+
+        expect(stack.snapshotStack('act', 'desk').rows.map((row) => row.index)).toEqual([1]);
+        expect(stack.stripIndexOf('f')).toBe(1);
+        expect(f.frame()).toEqual(resting);
+        expect(marks.has('f', 'skipTaskbar')).toBe(false);
+    });
+
     it('skips adoption when the stack already holds a floating window', () => {
         const { stack } = makeStack();
         stack.addFloating(floatingWin('f').win);

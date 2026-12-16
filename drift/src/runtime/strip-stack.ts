@@ -146,9 +146,9 @@ export class StripStack {
             const rowCount = strip.renderAdopted(offset);
             count.written += rowCount.written;
             count.inPlace += rowCount.inPlace;
-            const floatingWritten = this.renderFloating(index, offset);
-            count.written += floatingWritten;
-            count.inPlace += this.floatingRows.idsIn(index).length - floatingWritten;
+            const floatingCount = this.renderFloating(index, offset);
+            count.written += floatingCount.written;
+            count.inPlace += floatingCount.inPlace;
         }
         return count;
     }
@@ -554,9 +554,15 @@ export class StripStack {
     }
 
     /** Places the free-floating windows of `stripIndex` for `verticalOffsetY`, carrying their transient children
-     * along. Skips `excludeWindowId` and windows already in place. Returns how many it moved. */
-    private renderFloating(stripIndex: number, verticalOffsetY: number, excludeWindowId?: string): number {
+     * along. Skips `excludeWindowId` and windows already in place. Returns how many it moved and how many were
+     * already in place. */
+    private renderFloating(
+        stripIndex: number,
+        verticalOffsetY: number,
+        excludeWindowId?: string,
+    ): { written: number; inPlace: number } {
         let written = 0;
+        let inPlace = 0;
         for (const windowId of this.floatingRows.idsIn(stripIndex)) {
             const win = this.floatingWindows.get(windowId);
             const resting = this.floatingRows.resting(windowId);
@@ -566,13 +572,14 @@ export class StripStack {
             const before = win.frameGeometry();
             const rect = placedRect(resting, verticalOffsetY);
             if (rectsEqualRounded(before, rect)) {
+                inPlace++;
                 continue;
             }
             win.setFrameGeometry(rect);
             this.transientLinks.moveChildren(windowId, rect.x - before.x, rect.y - before.y);
             written++;
         }
-        return written;
+        return { written, inPlace };
     }
 
     /** Moves the KWin-active window to `targetIndex` and follows it, when it is free-floating in the active row.

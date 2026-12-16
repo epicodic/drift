@@ -458,6 +458,29 @@ describe('StripManager.adopt', () => {
         expect(count).toEqual({ written: 2, inPlace: 4 });
     });
 
+    it('records the owner of a floating entry in a build row', () => {
+        const { manager, created } = makeManager();
+        manager.stripStackFor('a', 'd1');
+        created[0].stripIndexOf.mockImplementation((id: string) => (id === 'f' ? 1 : null));
+        const build: AdoptionBuildStack = {
+            activity: 'a',
+            desktop: 'd1',
+            activeRow: 1,
+            rows: [
+                {
+                    index: 1,
+                    focusWindowId: null,
+                    columns: [],
+                    floating: [{ win: fakeWin('f'), resting: { x: 0, y: 0, width: 100, height: 100 } }],
+                },
+            ],
+        };
+
+        manager.adopt([build]);
+
+        expect(manager.ownerOf('f')).toBe('a|d1');
+    });
+
     it('records no owner for a skipped stack', () => {
         const { manager, created } = makeManager();
         manager.stripStackFor('a', 'd1');

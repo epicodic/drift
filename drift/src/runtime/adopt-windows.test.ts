@@ -375,6 +375,37 @@ describe('adoptRunningWindows', () => {
         expect(t.built()).toEqual([]);
     });
 
+    it('logs how each floating window was admitted', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('u', 'undocked');
+        marks.add('s', 'undocked');
+        const t = setup(
+            [
+                testWin('u'),
+                testWin('s', { tileable: false, floatable: true }),
+                testWin('f', { tileable: false, floatable: true }),
+            ],
+            { marks },
+        );
+
+        t.run();
+
+        const lines = vi.mocked(debug).mock.calls.map((call) => String(call[0]));
+        expect(lines.some((line) => line.startsWith('adoption: undocked '))).toBe(true);
+        expect(lines.some((line) => line.startsWith('adoption: float (stale undock mark dropped) '))).toBe(true);
+        expect(lines.some((line) => line.startsWith('adoption: float '))).toBe(true);
+    });
+
+    it('drops the undock mark of a window that ends up ignored', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('g', 'undocked');
+        const t = setup([testWin('g', { tileable: false, floatable: false })], { marks });
+
+        t.run();
+
+        expect(marks.has('g', 'undocked')).toBe(false);
+    });
+
     it('logs a summary line', () => {
         const marks = createMemoryWindowMarks();
         marks.add('w2', 'skipTaskbar');
