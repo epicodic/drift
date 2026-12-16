@@ -1,4 +1,4 @@
-import { MarkSet, isWindowMark } from '../core/window-marks';
+import { MarkSet, WINDOW_MARKS, isWindowMark } from '../core/window-marks';
 import type { MarkChange, WindowMark, WindowMarks } from '../core/window-marks';
 import { debug } from '../debug';
 import {
@@ -61,7 +61,11 @@ function loadInto(db: SqlDatabase, set: MarkSet): void {
 }
 
 function countMarks(set: MarkSet): number {
-    return set.windowsWith('skipTaskbar').size + set.windowsWith('undocked').size;
+    let count = 0;
+    for (const mark of WINDOW_MARKS) {
+        count += set.windowsWith(mark).size;
+    }
+    return count;
 }
 
 /** The last change per (window, mark), dropped when it returns the pair to its state before the first change. */

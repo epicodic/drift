@@ -18,11 +18,13 @@ import {
     type WindowRule,
     type WindowRuleOverrides,
 } from '../core/window-rules';
+import { toFloatingLayering } from '../core/layering';
 import { createMemoryWindowMarks } from '../core/window-marks';
 import type { WindowMarks } from '../core/window-marks';
 import { debug } from '../debug';
 import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
+import { Layering } from './layering';
 import type { StripManager } from './strip-manager';
 
 /** How adoption treats an already-open window. `tile` and `unassigned` windows are now managed (a later
@@ -51,15 +53,17 @@ export class WindowManager {
     private activeWindow: WindowAdapter | null = null;
     /** The tiled window that was active when it started closing, until its `windowRemoved`. */
     private closingActiveWindowId: string | null = null;
+    private readonly layering: Layering;
 
     constructor(
         private readonly stripManager: StripManager,
-        private readonly settings: Settings,
+        settings: Settings,
         private readonly marks: WindowMarks = createMemoryWindowMarks(),
     ) {
         const { rules, warnings } = parseWindowRules(settings.windowRules);
         this.windowRules = rules;
         warnings.forEach((warning) => debug(warning));
+        this.layering = new Layering(toFloatingLayering(settings.floatingLayering), marks);
     }
 
     addWindow(win: WindowAdapter): void {
@@ -81,17 +85,22 @@ export class WindowManager {
             return admission;
         }
         const assignment = win.singleAssignment();
-        return assignment === null ? { kind: 'unassigned' } : { kind: 'tile', assignment, rule: admission.rule };
+        if (assignment === null) {
+            return { kind: 'unassigned' };
+        }
+        this.layering.assign(win, 'tiled');
+        return { kind: 'tile', assignment, rule: admission.rule };
     }
 
-    /** Registers a window the user had undocked before Drift started: it stays floating with its
-     * keepAbove as it is, and the undock toggle redocks it. False when the window is not eligible. */
+    /** Registers a window the user had undocked before Drift started: it stays floating with the
+     * floating layer flag, and the undock toggle redocks it. False when the window is not eligible. */
     adoptUndocked(win: WindowAdapter): boolean {
         if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
             return false;
         }
         this.subscribe(win);
         this.undocked.add(win.id);
+        this.layering.assign(win, 'floating');
         return true;
     }
 
@@ -104,6 +113,7 @@ export class WindowManager {
             this.unsubscribeByWindow.delete(win.id);
         }
         this.undocked.delete(win.id);
+        this.layering.forget(win.id);
         const refocusRow = win.id === this.closingActiveWindowId;
         if (refocusRow) {
             this.closingActiveWindowId = null;
@@ -162,7 +172,6 @@ export class WindowManager {
         if (this.undocked.has(win.id)) {
             this.undocked.delete(win.id);
             this.marks.remove(win.id, 'undocked');
-            win.setKeepAbove(false);
             this.place(win);
             return;
         }
@@ -197,9 +206,15 @@ export class WindowManager {
     private subscribe(win: WindowAdapter): void {
         const disconnectActivities = win.onActivitiesChanged(() => this.reassign(win));
         const disconnectDesktops = win.onDesktopsChanged(() => this.reassign(win));
+        const disconnectFullScreen = win.onFullScreenChanged(() => this.layering.refresh(win));
+        const disconnectMaximized = win.onMaximizedAboutToChange((maximized) =>
+            this.layering.setMaximized(win, maximized),
+        );
         this.unsubscribeByWindow.set(win.id, () => {
             disconnectActivities();
             disconnectDesktops();
+            disconnectFullScreen();
+            disconnectMaximized();
         });
     }
 
@@ -207,6 +222,7 @@ export class WindowManager {
         const assignment = win.singleAssignment();
         if (assignment !== null) {
             this.stripManager.addTo(assignment.activity, assignment.desktop, win);
+            this.layering.assign(win, 'tiled');
         }
     }
 
@@ -221,18 +237,18 @@ export class WindowManager {
             return;
         }
         this.stripManager.remove(win);
-        if (assignment !== null) {
-            this.stripManager.addTo(assignment.activity, assignment.desktop, win);
+        if (assignment === null) {
+            this.layering.release(win);
+            return;
         }
+        this.stripManager.addTo(assignment.activity, assignment.desktop, win);
     }
 
-    /** Marks `win` as undocked and applies `undockKeepAbove` — shared by the manual
-     * `toggleFloating` path and a matched `float: true` window rule. */
+    /** Marks `win` as undocked and gives it the floating layer — shared by the manual `toggleFloating`
+     * path and a matched `float: true` window rule. */
     private undock(win: WindowAdapter): void {
         this.undocked.add(win.id);
-        if (this.settings.undockKeepAbove) {
-            win.setKeepAbove(true);
-        }
+        this.layering.assign(win, 'floating');
     }
 
     /** Resolves and applies a matched rule's `width`/`align` to the column `win` was just

@@ -107,12 +107,17 @@ export class WindowAdapter {
         this.window.skipTaskbar = skipTaskbar;
     }
 
-    /** Sets whether the window stays above other (non-`keepAbove`) windows — used while a
-     * window is undocked, so it stays visible above the still-tiled windows behind it
-     * (docs: 2026-09-06-manual-undock-redock-design). */
+    /** Sets whether the window stays above normal windows — `floatingKeepAbove` layering
+     * (docs: 2026-12-16-free-floating-rows-design). */
     setKeepAbove(keepAbove: boolean): void {
         logCall('setKeepAbove', this, () => ({ keepAbove }));
         this.window.keepAbove = keepAbove;
+    }
+
+    /** Sets whether the window stays below normal windows — `tiledKeepBelow` layering. */
+    setKeepBelow(keepBelow: boolean): void {
+        logCall('setKeepBelow', this, () => ({ keepBelow }));
+        this.window.keepBelow = keepBelow;
     }
 
     activities(): string[] {
@@ -226,6 +231,16 @@ export class WindowAdapter {
         };
         this.window.fullScreenChanged.connect(wrapped);
         return () => this.window.fullScreenChanged.disconnect(wrapped);
+    }
+
+    /** `handler(maximized)` runs before KWin applies a maximize or restore. */
+    onMaximizedAboutToChange(handler: (maximized: boolean) => void): () => void {
+        const wrapped = (mode: number): void => {
+            logSignal('maximizedAboutToChange', this, () => ({ mode }));
+            handler(mode !== 0);
+        };
+        this.window.maximizedAboutToChange.connect(wrapped);
+        return () => this.window.maximizedAboutToChange.disconnect(wrapped);
     }
 
     /** Logging-only connections: records transient-parent and output changes, which Drift does not

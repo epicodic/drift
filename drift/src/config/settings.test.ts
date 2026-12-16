@@ -134,8 +134,12 @@ describe('DEFAULT_SETTINGS', () => {
         expect(DEFAULT_SETTINGS.stripOsdOpacity).toBe(0.5);
     });
 
-    it('keeps undocked windows above others by default', () => {
-        expect(DEFAULT_SETTINGS.undockKeepAbove).toBe(true);
+    it('keeps tiled windows below others by default', () => {
+        expect(DEFAULT_SETTINGS.floatingLayering).toBe(0);
+    });
+
+    it('no longer defines undockKeepAbove', () => {
+        expect('undockKeepAbove' in DEFAULT_SETTINGS).toBe(false);
     });
 
     it('turns diagnostic logging off by default', () => {

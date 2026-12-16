@@ -289,17 +289,28 @@
                                         <string>Floating windows</string>
                                     </property>
                                     <layout class="QFormLayout" name="formLayout_floatingWindows">
-                                        <item row="0" column="1">
-                                            <widget class="QCheckBox" name="kcfg_undockKeepAbove">
-                                                <property name="toolTip">
-                                                    <string>Keep a floating window above docked windows</string>
-                                                </property>
+                                        <item row="0" column="0">
+                                            <widget class="QLabel" name="label_floatingLayering">
                                                 <property name="text">
-                                                    <string>Keep floating windows above tiled ones</string>
+                                                    <string>Stacking:</string>
                                                 </property>
-                                                <property name="checked">
-                                                    <bool>true</bool>
+                                            </widget>
+                                        </item>
+                                        <item row="0" column="1">
+                                            <widget class="QComboBox" name="kcfg_floatingLayering">
+                                                <property name="toolTip">
+                                                    <string>How free-floating windows stay on top of tiled ones</string>
                                                 </property>
+                                                <item>
+                                                    <property name="text">
+                                                        <string>Keep tiled windows below</string>
+                                                    </property>
+                                                </item>
+                                                <item>
+                                                    <property name="text">
+                                                        <string>Keep floating windows above</string>
+                                                    </property>
+                                                </item>
                                             </widget>
                                         </item>
                                         <item row="1" column="1">

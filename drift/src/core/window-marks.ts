@@ -1,11 +1,12 @@
 /** A window property Drift sets and must remember across script reloads (ADR-1). */
-export type WindowMark = 'skipTaskbar' | 'undocked';
+export type WindowMark = 'skipTaskbar' | 'undocked' | 'keepBelow' | 'keepAbove';
 
-const WINDOW_MARK_VALUES: readonly string[] = ['skipTaskbar', 'undocked'];
+/** Every mark kind, in a stable order. */
+export const WINDOW_MARKS: readonly WindowMark[] = ['skipTaskbar', 'undocked', 'keepBelow', 'keepAbove'];
 
 /** True for a value that names a known mark; unknown stored values are ignored (forward compatibility). */
 export function isWindowMark(value: unknown): value is WindowMark {
-    return typeof value === 'string' && WINDOW_MARK_VALUES.includes(value);
+    return typeof value === 'string' && (WINDOW_MARKS as readonly string[]).includes(value);
 }
 
 /** One effective change of the mark set: the mark became present or absent on the window. */
@@ -21,7 +22,7 @@ export interface WindowMarks {
     windowsWith(mark: WindowMark): ReadonlySet<string>;
     add(windowId: string, mark: WindowMark): void;
     remove(windowId: string, mark: WindowMark): void;
-    /** Drops both marks of a closed window. */
+    /** Drops every mark of a closed window. */
     forgetWindow(windowId: string): void;
     /** Drops the entries of every window not in `windowIds`. */
     retainOnly(windowIds: ReadonlySet<string>): void;

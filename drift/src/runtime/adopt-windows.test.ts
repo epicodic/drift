@@ -18,6 +18,7 @@ interface TestWin {
     win: WindowAdapter;
     setSkipTaskbar: ReturnType<typeof vi.fn>;
     setKeepAbove: ReturnType<typeof vi.fn>;
+    setKeepBelow: ReturnType<typeof vi.fn>;
     setFrameGeometry: ReturnType<typeof vi.fn>;
     activate: ReturnType<typeof vi.fn>;
 }
@@ -38,6 +39,7 @@ function testWin(
         skipTaskbar = value;
     });
     const setKeepAbove = vi.fn();
+    const setKeepBelow = vi.fn();
     const setFrameGeometry = vi.fn();
     const activate = vi.fn();
     const assignment = options.assignment === undefined ? { activity: 'a', desktop: 'd1' } : options.assignment;
@@ -55,10 +57,15 @@ function testWin(
         onDesktopsChanged: () => () => {},
         setSkipTaskbar,
         setKeepAbove,
+        setKeepBelow,
+        isFullScreen: () => false,
+        isFloatable: () => false,
+        onFullScreenChanged: () => () => {},
+        onMaximizedAboutToChange: () => () => {},
         setFrameGeometry,
         activate,
     } as unknown as WindowAdapter;
-    return { win, setSkipTaskbar, setKeepAbove, setFrameGeometry, activate };
+    return { win, setSkipTaskbar, setKeepAbove, setKeepBelow, setFrameGeometry, activate };
 }
 
 function setup(
@@ -78,7 +85,7 @@ function setup(
         remove: vi.fn(),
         applyRuleOverrides: vi.fn(),
     } as unknown as StripManager;
-    const settings = { undockKeepAbove: true, windowRules: options.windowRules ?? '[]' } as unknown as Settings;
+    const settings = { floatingLayering: 0, windowRules: options.windowRules ?? '[]' } as unknown as Settings;
     const windowManager = new WindowManager(stripManager, settings, marks);
     const clearActiveWindow = vi.fn();
     const workspace = {
@@ -165,7 +172,8 @@ describe('adoptRunningWindows', () => {
 
         t.windowManager.toggleFloating(w3.win);
         expect(t.addTo).toHaveBeenCalledWith('a', 'd1', w3.win);
-        expect(w3.setKeepAbove).toHaveBeenCalledWith(false);
+        expect(w3.setKeepBelow).toHaveBeenCalledWith(true);
+        expect(w3.setKeepAbove).not.toHaveBeenCalled();
         expect(marks.has('w3', 'undocked')).toBe(false);
     });
 
@@ -188,7 +196,7 @@ describe('adoptRunningWindows', () => {
         t.run();
 
         expect(t.builtIds()).toEqual([]);
-        expect(w1.setKeepAbove).toHaveBeenCalledWith(true);
+        expect(w1.setKeepAbove).not.toHaveBeenCalled();
         expect(t.marks.has('w1', 'undocked')).toBe(false);
     });
 

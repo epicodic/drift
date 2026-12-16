@@ -32,8 +32,8 @@ function fakeStripManager() {
     return { manager, addTo, remove, activate, ownerOf, applyRuleOverrides, inSameRow };
 }
 
-function fakeSettings(undockKeepAbove = true, windowRules = '[]'): Settings {
-    return { undockKeepAbove, windowRules } as unknown as Settings;
+function fakeSettings(floatingLayering = 0, windowRules = '[]'): Settings {
+    return { floatingLayering, windowRules } as unknown as Settings;
 }
 
 interface FakeWin {
@@ -44,6 +44,9 @@ interface FakeWin {
     disconnectActivities: ReturnType<typeof vi.fn>;
     disconnectDesktops: ReturnType<typeof vi.fn>;
     setKeepAbove: ReturnType<typeof vi.fn>;
+    setKeepBelow: ReturnType<typeof vi.fn>;
+    setFullScreen: (value: boolean) => void;
+    fireMaximized: (maximized: boolean) => void;
     /** Simulates KWin's `markAsDeleted()`, which runs before it hands focus to the next window. */
     markDeleted: () => void;
 }
@@ -56,9 +59,13 @@ function fakeWin(
         resourceClass?: string;
         caption?: string;
         screenWidth?: number;
+        floatable?: boolean;
     } = {},
 ): FakeWin {
     let deleted = false;
+    let fullScreen = false;
+    let fullScreenHandler = (): void => {};
+    let maximizedHandler: (maximized: boolean) => void = () => {};
     let assignment = options.assignment === undefined ? { activity: 'a', desktop: 'd1' } : options.assignment;
     let activitiesHandler = (): void => {};
     let desktopsHandler = (): void => {};
@@ -80,6 +87,17 @@ function fakeWin(
             return disconnectDesktops;
         },
         setKeepAbove: vi.fn(),
+        setKeepBelow: vi.fn(),
+        isFullScreen: () => fullScreen,
+        isFloatable: () => options.floatable ?? false,
+        onFullScreenChanged: (handler: () => void) => {
+            fullScreenHandler = handler;
+            return () => {};
+        },
+        onMaximizedAboutToChange: (handler: (maximized: boolean) => void) => {
+            maximizedHandler = handler;
+            return () => {};
+        },
         isDeleted: () => deleted,
     } as unknown as WindowAdapter;
     return {
@@ -92,6 +110,12 @@ function fakeWin(
         disconnectActivities,
         disconnectDesktops,
         setKeepAbove: win.setKeepAbove as ReturnType<typeof vi.fn>,
+        setKeepBelow: win.setKeepBelow as ReturnType<typeof vi.fn>,
+        setFullScreen: (value: boolean) => {
+            fullScreen = value;
+            fullScreenHandler();
+        },
+        fireMaximized: (maximized: boolean) => maximizedHandler(maximized),
         markDeleted: () => {
             deleted = true;
         },
@@ -388,33 +412,34 @@ describe('WindowManager.toggleFloating', () => {
         expect(win.setKeepAbove).not.toHaveBeenCalled();
     });
 
-    it('undocks a docked window: removes it from its strip and sets keepAbove when undockKeepAbove is true', () => {
+    it('undocks a docked window: removes it from its strip and keeps it above under floatingKeepAbove', () => {
         const sm = fakeStripManager();
-        const manager = new WindowManager(sm.manager, fakeSettings(true));
-        const win = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
-        manager.addWindow(win.win);
+        const win = fakeWin('w1');
+        const wm = new WindowManager(sm.manager, fakeSettings(1));
+        wm.addWindow(win.win);
 
-        manager.toggleFloating(win.win);
+        wm.toggleFloating(win.win);
 
         expect(sm.remove).toHaveBeenCalledWith(win.win);
         expect(win.setKeepAbove).toHaveBeenCalledWith(true);
     });
 
-    it('undocks a docked window without setting keepAbove when undockKeepAbove is false', () => {
+    it('keeps tiled windows below and leaves an undocked one in the normal layer under tiledKeepBelow', () => {
         const sm = fakeStripManager();
-        const manager = new WindowManager(sm.manager, fakeSettings(false));
-        const win = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
-        manager.addWindow(win.win);
+        const win = fakeWin('w1');
+        const wm = new WindowManager(sm.manager, fakeSettings(0));
+        wm.addWindow(win.win);
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(true);
 
-        manager.toggleFloating(win.win);
+        wm.toggleFloating(win.win);
 
-        expect(sm.remove).toHaveBeenCalledWith(win.win);
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(false);
         expect(win.setKeepAbove).not.toHaveBeenCalled();
     });
 
     it('redocks a floating window: re-adds it via its current assignment and clears keepAbove', () => {
         const sm = fakeStripManager();
-        const manager = new WindowManager(sm.manager, fakeSettings(true));
+        const manager = new WindowManager(sm.manager, fakeSettings(1));
         const win = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
         manager.addWindow(win.win);
         manager.toggleFloating(win.win); // dock -> undock
@@ -464,7 +489,7 @@ describe('WindowManager — window rules', () => {
     it('floats a window matched by a float:true rule instead of tiling it', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'firefox' });
-        const settings = fakeSettings(true, '[{"class":"firefox","float":true}]');
+        const settings = fakeSettings(1, '[{"class":"firefox","float":true}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -472,20 +497,21 @@ describe('WindowManager — window rules', () => {
         expect(win.setKeepAbove).toHaveBeenCalledWith(true);
     });
 
-    it('does not set keepAbove for a floated rule window when undockKeepAbove is false', () => {
+    it('does not set keepAbove for a floated rule window under tiledKeepBelow', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'firefox' });
-        const settings = fakeSettings(false, '[{"class":"firefox","float":true}]');
+        const settings = fakeSettings(0, '[{"class":"firefox","float":true}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
         expect(win.setKeepAbove).not.toHaveBeenCalled();
+        expect(win.setKeepBelow).not.toHaveBeenCalled();
     });
 
     it('resizes a newly tiled window via a matched width rule', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'slack' });
-        const settings = fakeSettings(true, '[{"class":"slack","width":900}]');
+        const settings = fakeSettings(1, '[{"class":"slack","width":900}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -496,7 +522,7 @@ describe('WindowManager — window rules', () => {
     it("resolves a percentage width against the window's current screen width", () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'slack', screenWidth: 1920 });
-        const settings = fakeSettings(true, '[{"class":"slack","width":"50%"}]');
+        const settings = fakeSettings(1, '[{"class":"slack","width":"50%"}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -506,7 +532,7 @@ describe('WindowManager — window rules', () => {
     it('applies an align rule via the strip manager', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'code' });
-        const settings = fakeSettings(true, '[{"class":"code","align":"left"}]');
+        const settings = fakeSettings(1, '[{"class":"code","align":"left"}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -516,7 +542,7 @@ describe('WindowManager — window rules', () => {
     it('combines width and align overrides from the same rule into one call', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'code' });
-        const settings = fakeSettings(true, '[{"class":"code","width":900,"align":"left"}]');
+        const settings = fakeSettings(1, '[{"class":"code","width":900,"align":"left"}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -526,7 +552,7 @@ describe('WindowManager — window rules', () => {
     it('does not call applyRuleOverrides when the matched rule sets neither width nor align', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'firefox' });
-        const settings = fakeSettings(true, '[{"class":"firefox"}]');
+        const settings = fakeSettings(1, '[{"class":"firefox"}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -536,7 +562,7 @@ describe('WindowManager — window rules', () => {
     it('logs a debug message when a matched rule sets screen, without moving anything', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'steam' });
-        const settings = fakeSettings(true, '[{"class":"steam","screen":1}]');
+        const settings = fakeSettings(1, '[{"class":"steam","screen":1}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -548,7 +574,7 @@ describe('WindowManager — window rules', () => {
     it('still logs the screen debug message when the same rule also floats the window', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'steam' });
-        const settings = fakeSettings(true, '[{"class":"steam","float":true,"screen":1}]');
+        const settings = fakeSettings(1, '[{"class":"steam","float":true,"screen":1}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -559,7 +585,7 @@ describe('WindowManager — window rules', () => {
     it('never applies width/align overrides to a window floated by the same rule', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'steam' });
-        const settings = fakeSettings(true, '[{"class":"steam","float":true,"width":900,"align":"left"}]');
+        const settings = fakeSettings(1, '[{"class":"steam","float":true,"width":900,"align":"left"}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -569,7 +595,7 @@ describe('WindowManager — window rules', () => {
     it('leaves an unmatched window untouched', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'other-app' });
-        const settings = fakeSettings(true, '[{"class":"firefox","float":true}]');
+        const settings = fakeSettings(1, '[{"class":"firefox","float":true}]');
 
         new WindowManager(sm.manager, settings).addWindow(win.win);
 
@@ -580,7 +606,7 @@ describe('WindowManager — window rules', () => {
 
     it('logs parse warnings via debug at construction', () => {
         const sm = fakeStripManager();
-        const settings = fakeSettings(true, 'not json');
+        const settings = fakeSettings(1, 'not json');
 
         new WindowManager(sm.manager, settings);
 
@@ -603,10 +629,10 @@ describe('WindowManager undock marks', () => {
         expect(marks.has('w1', 'undocked')).toBe(false);
     });
 
-    it('marks the undock even when undockKeepAbove is off', () => {
+    it('marks the undock under either layering', () => {
         const sm = fakeStripManager();
         const marks = createMemoryWindowMarks();
-        const wm = new WindowManager(sm.manager, fakeSettings(false), marks);
+        const wm = new WindowManager(sm.manager, fakeSettings(0), marks);
         const { win } = fakeWin('w1');
         wm.addWindow(win);
 
@@ -615,10 +641,35 @@ describe('WindowManager undock marks', () => {
         expect(marks.has('w1', 'undocked')).toBe(true);
     });
 
+    it('lifts keepBelow from a tiled window while it is fullscreen or maximized', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1');
+        new WindowManager(sm.manager, fakeSettings(0)).addWindow(win.win);
+
+        win.setFullScreen(true);
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(false);
+        win.setFullScreen(false);
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(true);
+
+        win.fireMaximized(true);
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(false);
+    });
+
+    it('clears keepBelow when a tiled window moves onto every desktop', () => {
+        const sm = fakeStripManager();
+        const win = fakeWin('w1');
+        new WindowManager(sm.manager, fakeSettings(0)).addWindow(win.win);
+
+        win.setAssignment(null);
+        win.fireDesktops();
+
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(false);
+    });
+
     it('does not mark a window floated by a rule', () => {
         const sm = fakeStripManager();
         const marks = createMemoryWindowMarks();
-        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"floaty","float":true}]'), marks);
+        const wm = new WindowManager(sm.manager, fakeSettings(1, '[{"class":"floaty","float":true}]'), marks);
         const { win } = fakeWin('w1', { resourceClass: 'floaty' });
 
         wm.addWindow(win);
@@ -656,7 +707,7 @@ describe('WindowManager adoption admission', () => {
     it('reports a tile candidate with its assignment and rule, without placing it', () => {
         const sm = fakeStripManager();
         const win = fakeWin('w1', { resourceClass: 'slack' });
-        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"slack","width":900}]'));
+        const wm = new WindowManager(sm.manager, fakeSettings(1, '[{"class":"slack","width":900}]'));
 
         const admission = wm.admitForAdoption(win.win);
 
@@ -684,7 +735,7 @@ describe('WindowManager adoption admission', () => {
         const sm = fakeStripManager();
         const marks = createMemoryWindowMarks();
         const win = fakeWin('w1', { resourceClass: 'floaty' });
-        const wm = new WindowManager(sm.manager, fakeSettings(true, '[{"class":"floaty","float":true}]'), marks);
+        const wm = new WindowManager(sm.manager, fakeSettings(1, '[{"class":"floaty","float":true}]'), marks);
 
         expect(wm.admitForAdoption(win.win)).toEqual({ kind: 'rule-float' });
         expect(win.setKeepAbove).toHaveBeenCalledWith(true);
@@ -720,7 +771,8 @@ describe('WindowManager adoption admission', () => {
 
         wm.toggleFloating(win.win);
         expect(sm.addTo).toHaveBeenCalledWith('a', 'd1', win.win);
-        expect(win.setKeepAbove).toHaveBeenCalledWith(false);
+        expect(win.setKeepBelow).toHaveBeenCalledWith(true);
+        expect(win.setKeepAbove).not.toHaveBeenCalled();
         expect(marks.has('w1', 'undocked')).toBe(false);
     });
 
