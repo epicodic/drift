@@ -178,9 +178,10 @@ export interface Settings {
     stripOsdOpacity: number;
     /** Height of the strip-change OSD's label glyph, as a percentage of the screen height. */
     stripOsdLabelSizePercent: number;
-    /** Whether an undocked window is kept above still-docked windows (docs:
-     * 2026-09-06-manual-undock-redock-design). */
-    undockKeepAbove: boolean;
+    /** Which windows Drift pins to a KWin layer (docs: 2026-12-16-free-floating-rows-design): 0 keeps tiled
+     * windows below (`tiledKeepBelow`), 1 keeps free-floating windows above (`floatingKeepAbove`). Any other
+     * value acts as 0; see `toFloatingLayering`. */
+    floatingLayering: number;
     /** Record a diagnostic log. Read at Drift start; takes effect on restart. */
     loggingEnabled: boolean;
     /** Shortcut sequence for toggling the active window between docked and floating. */

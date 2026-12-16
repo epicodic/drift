@@ -80,6 +80,11 @@ describe('createMemoryWindowMarks', () => {
 });
 
 describe('isWindowMark', () => {
+    it('accepts the layer marks', () => {
+        expect(isWindowMark('keepBelow')).toBe(true);
+        expect(isWindowMark('keepAbove')).toBe(true);
+    });
+
     it('accepts only known marks', () => {
         expect(isWindowMark('skipTaskbar')).toBe(true);
         expect(isWindowMark('undocked')).toBe(true);

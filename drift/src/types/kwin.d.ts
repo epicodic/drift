@@ -61,6 +61,13 @@ interface Window {
     readonly fullScreen: boolean;
     skipTaskbar: boolean;
     keepAbove: boolean;
+    keepBelow: boolean;
+    readonly dialog: boolean;
+    readonly utility: boolean;
+    /** Desktop, dock, splash, toolbar, notification, OSD and similar non-application windows. */
+    readonly specialWindow: boolean;
+    /** Menus, tooltips, combo-box popups and other popups. */
+    readonly popupWindow: boolean;
     readonly onScreenDisplay: boolean;
     readonly deleted: boolean;
     readonly minSize: QSize;
@@ -80,6 +87,8 @@ interface Window {
     readonly frameGeometryChanged: Signal<(oldGeometry: QRect) => void>;
     readonly minimizedChanged: Signal<() => void>;
     readonly fullScreenChanged: Signal<() => void>;
+    /** KWin 6 `Window::maximizedAboutToChange(MaximizeMode)`: 0 is restored, 1-3 vertical/horizontal/full. */
+    readonly maximizedAboutToChange: Signal<(mode: number) => void>;
     readonly activitiesChanged: Signal<() => void>;
     readonly desktopsChanged: Signal<() => void>;
     readonly interactiveMoveResizeStarted: Signal<() => void>;

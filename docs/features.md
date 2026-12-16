@@ -153,11 +153,31 @@ Implementation: [algorithms.md § Focus-Flash Opacity Envelope](algorithms.md#fo
 <p align="center"><img src="media/undock-redock.gif" alt="Undocking a window to float, then redocking it" width="720"></p>
 
 `Meta+Space` toggles the active window between docked (tiled in its strip) and floating. Undocking removes the
-window from its strip exactly as a close would (gap-filled, neighbors re-animate) and, if `undockKeepAbove` is
-enabled (default on), keeps it visually above the still-tiled windows behind it. Redocking re-adds it next to the
+window from its strip exactly as a close would (gap-filled, neighbors re-animate). The window stays free-floating in
+the row it was in. Redocking re-adds it next to the
 currently-focused column using the same path a brand-new window takes — there's no "remembered position": undock
 and redock are deliberately symmetric with close and reopen. Toggling a window Drift doesn't manage is a no-op.
 Implementation: [`2026-09-06-manual-undock-redock-design.md`](agents/specs/2026-09-06-manual-undock-redock-design.md).
+
+### Free-floating windows
+
+A window Drift does not tile belongs to the row that was active when it appeared.
+Free-floating windows are undocked windows, windows floated by a rule, and untileable normal, dialog or utility windows without a parent, such as dialogs, non-resizable windows and modal windows; fullscreen windows are excluded and stay unmanaged.
+It slides away with its row on a row switch and comes back with it, but stays put when the row scrolls sideways.
+Activating it from a parked row pages there, and it gets the focus flash like any managed window.
+The move-to-row shortcuts move it to the row above or below.
+A free-floating window on several desktops or activities is not placed in a row and is left alone.
+
+`floatingLayering` decides how free-floating windows stay on top: `Keep tiled windows below` (default) gives tiled windows `keepBelow`, `Keep floating windows above` gives free-floating windows `keepAbove`.
+A tiled window loses `keepBelow` while it is fullscreen or maximized.
+Drift learns that a window is maximized only from KWin's maximize signal, so a window that is already maximized when Drift starts counts as not maximized until it is maximized again.
+Drift records every flag it sets and clears only those.
+A flag you set by hand is never cleared or overridden: Drift does not set `keepBelow` on a window you pinned with `keepAbove`, nor `keepAbove` on one you set to `keepBelow`, because KWin drops the opposite flag when one is set.
+
+When Drift starts, undocked, rule-floated and untileable floatable windows are adopted as free-floating windows into the row of their frame centre.
+A window parked in another row stays parked when Drift stops and is adopted back into that row by its geometry.
+
+Implementation: [`2026-12-16-free-floating-rows-design.md`](agents/specs/2026-12-16-free-floating-rows-design.md).
 
 ## Diagnostic log
 

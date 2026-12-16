@@ -10,9 +10,9 @@ describe('buildKcfgXml', () => {
     });
 
     it('renders a Bool entry with its default', () => {
-        const xml = buildKcfgXml([{ name: 'undockKeepAbove', type: 'Bool', default: true }] as SettingsDefinition[]);
-        expect(xml).toContain('<entry name="undockKeepAbove" type="Bool">');
-        expect(xml).toContain('<default>true</default>');
+        const xml = buildKcfgXml([{ name: 'loggingEnabled', type: 'Bool', default: false }] as SettingsDefinition[]);
+        expect(xml).toContain('<entry name="loggingEnabled" type="Bool">');
+        expect(xml).toContain('<default>false</default>');
     });
 
     it('renders a Double entry with its default', () => {

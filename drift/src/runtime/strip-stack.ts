@@ -10,7 +10,8 @@
 // ticker, to move the transition camera during strip paging.
 
 import type { Rect, EdgeDirection } from '../core/coordinates';
-import { edgeDirection } from '../core/coordinates';
+import { edgeDirection, rectsEqualRounded } from '../core/coordinates';
+import { FloatingRows, placedRect } from '../core/floating-rows';
 import { createMemoryWindowMarks } from '../core/window-marks';
 import type { WindowMarks } from '../core/window-marks';
 import type { ColumnAlign } from '../core/window-rules';
@@ -41,6 +42,8 @@ export type StripFactory = (
 export class StripStack {
     private readonly strips = new Map<number, Strip>();
     private readonly stripByWindow = new Map<string, number>();
+    private readonly floatingRows = new FloatingRows();
+    private readonly floatingWindows = new Map<string, WindowAdapter>();
     private readonly ticker: SharedTicker;
     private readonly verticalAnimator: Animator;
     private activeStripIndex = 0;
@@ -86,11 +89,25 @@ export class StripStack {
         this.stripByWindow.set(win.id, this.activeStripIndex);
     }
 
+    /** Assigns a free-floating window to the active row, resting where it is now (docs:
+     * 2026-12-16-free-floating-rows-design). */
+    addFloating(win: WindowAdapter): void {
+        win.setSkipTaskbar(false);
+        this.marks.remove(win.id, 'skipTaskbar');
+        this.floatingWindows.set(win.id, win);
+        this.floatingRows.assign(win.id, this.activeStripIndex, win.frameGeometry());
+    }
+
+    /** Whether `windowId` is tiled in this stack (not free-floating). */
+    isTiled(windowId: string): boolean {
+        return this.stripByWindow.has(windowId);
+    }
+
     /** Builds adopted rows in one pass: no focus, reveal, row-switch OSD, snapshot or animation. Marks
      * follow the rows as after a switch (one batch). Each row renders once at its resting offset.
      * Returns the write counts, or null when the stack already holds windows (then nothing is built). */
     adopt(rows: readonly AdoptionBuildRow[], activeRow: number): AdoptionRenderCount | null {
-        if (this.stripByWindow.size > 0) {
+        if (this.stripByWindow.size > 0 || this.floatingRows.size() > 0) {
             debug('adoption: stack not empty, skipped');
             return null;
         }
@@ -102,6 +119,10 @@ export class StripStack {
                     this.stripByWindow.set(tile.win.id, row.index);
                 }
             }
+            for (const entry of row.floating) {
+                this.floatingWindows.set(entry.win.id, entry.win);
+                this.floatingRows.assign(entry.win.id, row.index, entry.resting);
+            }
         }
         this.strip(activeRow);
         this.verticalAnimator.stop();
@@ -111,19 +132,23 @@ export class StripStack {
             this.pruneIfEmpty(0);
         }
         this.marks.batch(() => {
-            for (const [index, strip] of this.strips) {
+            for (const index of this.strips.keys()) {
                 if (index === activeRow) {
-                    this.showRow(strip);
+                    this.showRow(index);
                 } else {
-                    this.hideRow(strip);
+                    this.hideRow(index);
                 }
             }
         });
         const count: AdoptionRenderCount = { written: 0, inPlace: 0 };
         for (const [index, strip] of this.strips) {
-            const rowCount = strip.renderAdopted(this.restingOffset(this.cameraY, index));
+            const offset = this.restingOffset(this.cameraY, index);
+            const rowCount = strip.renderAdopted(offset);
             count.written += rowCount.written;
             count.inPlace += rowCount.inPlace;
+            const floatingCount = this.renderFloating(index, offset);
+            count.written += floatingCount.written;
+            count.inPlace += floatingCount.inPlace;
         }
         return count;
     }
@@ -140,6 +165,14 @@ export class StripStack {
      * then keeps focus on its own focused window, or on none if it has no window left to focus —
      * closing a window never changes the row (backlog B-18). */
     removeWindow(win: WindowAdapter, refocusRow = false): void {
+        const floatingIndex = this.floatingRows.stripOf(win.id);
+        if (floatingIndex !== null) {
+            this.floatingRows.remove(win.id);
+            this.floatingWindows.delete(win.id);
+            this.pruneIfEmpty(floatingIndex);
+            this.refocusRowAfterClose(floatingIndex, refocusRow);
+            return;
+        }
         const stripIndex = this.stripByWindow.get(win.id);
         if (stripIndex === undefined) {
             return;
@@ -156,6 +189,10 @@ export class StripStack {
         this.requireStrip(stripIndex).removeWindow(win);
         this.stripByWindow.delete(win.id);
         this.pruneIfEmpty(stripIndex);
+        this.refocusRowAfterClose(stripIndex, refocusRow);
+    }
+
+    private refocusRowAfterClose(stripIndex: number, refocusRow: boolean): void {
         if (refocusRow && stripIndex === this.activeStripIndex && !this.activeStrip().activateFocused()) {
             this.workspaceAdapter.clearActiveWindow();
         }
@@ -173,7 +210,7 @@ export class StripStack {
 
     /** The row (strip index) `windowId` lives in, or null if this stack doesn't own it. */
     stripIndexOf(windowId: string): number | null {
-        return this.stripByWindow.get(windowId) ?? null;
+        return this.stripByWindow.get(windowId) ?? this.floatingRows.stripOf(windowId);
     }
 
     render(): void {
@@ -194,6 +231,11 @@ export class StripStack {
      * an off-screen window activated externally (taskbar, Alt-Tab, a notification) doesn't
      * silently take KWin focus while parked off-screen (docs: 2026-09-01-row-navigation-design). */
     activateWindow(win: WindowAdapter): void {
+        const floatingIndex = this.floatingRows.stripOf(win.id);
+        if (floatingIndex !== null) {
+            this.switchToStrip(floatingIndex); // KWin already activated it
+            return;
+        }
         const stripIndex = this.stripByWindow.get(win.id);
         if (stripIndex === undefined) {
             return;
@@ -317,6 +359,9 @@ export class StripStack {
     }
 
     moveWindowToStripAbove(): void {
+        if (this.moveActiveFloatingToStrip(this.activeStripIndex - 1)) {
+            return;
+        }
         if (this.activeStrip().moveTileUp()) {
             return;
         }
@@ -324,6 +369,9 @@ export class StripStack {
     }
 
     moveWindowToStripBelow(): void {
+        if (this.moveActiveFloatingToStrip(this.activeStripIndex + 1)) {
+            return;
+        }
         if (this.activeStrip().moveTileDown()) {
             return;
         }
@@ -333,14 +381,20 @@ export class StripStack {
     /** Moves the whole focused column — every tile in its stack, kept together — to the
      * strip above and follows it there, regardless of where within the stack focus
      * currently sits (unlike `moveWindowToStripAbove`, which tries an in-stack tile move
-     * first). For a single-tile column this is identical to `moveWindowToStripAbove`. */
+     * first). For a single-tile column this is identical to `moveWindowToStripAbove`. An active
+     * free-floating window of the active row moves instead. */
     moveColumnToStripAbove(): void {
-        this.moveFocusedWindowToStrip(this.activeStripIndex - 1);
+        if (!this.moveActiveFloatingToStrip(this.activeStripIndex - 1)) {
+            this.moveFocusedWindowToStrip(this.activeStripIndex - 1);
+        }
     }
 
-    /** Moves the whole focused column to the strip below — see `moveColumnToStripAbove`. */
+    /** Moves the whole focused column to the strip below — see `moveColumnToStripAbove`. An active free-floating
+     * window of the active row moves instead. */
     moveColumnToStripBelow(): void {
-        this.moveFocusedWindowToStrip(this.activeStripIndex + 1);
+        if (!this.moveActiveFloatingToStrip(this.activeStripIndex + 1)) {
+            this.moveFocusedWindowToStrip(this.activeStripIndex + 1);
+        }
     }
 
     minimapSnapshot(): StripStackMinimapSnapshot {
@@ -399,6 +453,9 @@ export class StripStack {
     /** Performs the switch to `newIndex`, which must differ from the active index. */
     private applyStripSwitch(newIndex: number, excludeWindowId?: string): void {
         const oldIndex = this.activeStripIndex;
+        if (!this.verticalAnimator.isAnimating()) {
+            this.captureResting(oldIndex);
+        }
         this.strip(newIndex); // ensure the target strip exists before anything below touches it
         this.activeStripIndex = newIndex;
         this.onActiveIndexChanged(newIndex, newIndex > oldIndex ? 'below' : 'above');
@@ -409,15 +466,9 @@ export class StripStack {
         // offset. The animator's own ticks take over from here once it starts below.
         this.strips.get(newIndex)?.render(excludeWindowId, true, this.restingOffset(fromCameraY, newIndex));
         this.snapRestingStrips(oldIndex, newIndex);
-        const oldStrip = this.strips.get(oldIndex);
-        const newStrip = this.strips.get(newIndex);
         this.marks.batch(() => {
-            if (oldStrip !== undefined) {
-                this.hideRow(oldStrip);
-            }
-            if (newStrip !== undefined) {
-                this.showRow(newStrip);
-            }
+            this.hideRow(oldIndex);
+            this.showRow(newIndex);
         });
         // Must be set before verticalAnimator.animate(): animate() can finish synchronously
         // (calling applyVerticalOffset immediately) when durationMs <= 0, and applyVerticalOffset
@@ -430,18 +481,33 @@ export class StripStack {
         this.pruneIfEmpty(oldIndex);
     }
 
-    /** Hides a parked row from the taskbar and records Drift's mark on each of its windows (ADR-1). */
-    private hideRow(strip: Strip): void {
-        strip.setSkipTaskbar(true);
-        for (const windowId of strip.windowIds()) {
+    /** Hides a parked row's tiles and free-floating windows from the taskbar and records Drift's mark on each
+     * (ADR-1). */
+    private hideRow(index: number): void {
+        const strip = this.strips.get(index);
+        if (strip !== undefined) {
+            strip.setSkipTaskbar(true);
+            for (const windowId of strip.windowIds()) {
+                this.marks.add(windowId, 'skipTaskbar');
+            }
+        }
+        for (const windowId of this.floatingRows.idsIn(index)) {
+            this.floatingWindows.get(windowId)?.setSkipTaskbar(true);
             this.marks.add(windowId, 'skipTaskbar');
         }
     }
 
-    /** Shows the active row in the taskbar and clears Drift's mark on each of its windows. */
-    private showRow(strip: Strip): void {
-        strip.setSkipTaskbar(false);
-        for (const windowId of strip.windowIds()) {
+    /** Shows the active row's tiles and free-floating windows in the taskbar and clears Drift's mark on each. */
+    private showRow(index: number): void {
+        const strip = this.strips.get(index);
+        if (strip !== undefined) {
+            strip.setSkipTaskbar(false);
+            for (const windowId of strip.windowIds()) {
+                this.marks.remove(windowId, 'skipTaskbar');
+            }
+        }
+        for (const windowId of this.floatingRows.idsIn(index)) {
+            this.floatingWindows.get(windowId)?.setSkipTaskbar(false);
             this.marks.remove(windowId, 'skipTaskbar');
         }
     }
@@ -449,9 +515,9 @@ export class StripStack {
     private applyVerticalOffset(cameraY: number): void {
         this.cameraY = cameraY;
         for (const stripIndex of this.transitionStrips) {
-            this.strips
-                .get(stripIndex)
-                ?.render(this.transitionExcludeWindowId, false, this.restingOffset(cameraY, stripIndex));
+            const offset = this.restingOffset(cameraY, stripIndex);
+            this.strips.get(stripIndex)?.render(this.transitionExcludeWindowId, false, offset);
+            this.renderFloating(stripIndex, offset, this.transitionExcludeWindowId);
         }
     }
 
@@ -472,7 +538,61 @@ export class StripStack {
                 continue;
             }
             strip.render(undefined, true, this.restingOffset(targetCameraY, stripIndex));
+            this.renderFloating(stripIndex, this.restingOffset(targetCameraY, stripIndex));
         }
+    }
+
+    /** Remembers where each free-floating window of the row being left rests: Drift never moves them while
+     * their row is active, so the live frame is the resting rect, including any move the user made. */
+    private captureResting(stripIndex: number): void {
+        for (const windowId of this.floatingRows.idsIn(stripIndex)) {
+            const win = this.floatingWindows.get(windowId);
+            if (win !== undefined) {
+                this.floatingRows.setResting(windowId, win.frameGeometry());
+            }
+        }
+    }
+
+    /** Places the free-floating windows of `stripIndex` for `verticalOffsetY`, carrying their transient children
+     * along. Skips `excludeWindowId` and windows already in place. Returns how many it moved and how many were
+     * already in place. */
+    private renderFloating(
+        stripIndex: number,
+        verticalOffsetY: number,
+        excludeWindowId?: string,
+    ): { written: number; inPlace: number } {
+        let written = 0;
+        let inPlace = 0;
+        for (const windowId of this.floatingRows.idsIn(stripIndex)) {
+            const win = this.floatingWindows.get(windowId);
+            const resting = this.floatingRows.resting(windowId);
+            if (win === undefined || resting === null || windowId === excludeWindowId) {
+                continue;
+            }
+            const before = win.frameGeometry();
+            const rect = placedRect(resting, verticalOffsetY);
+            if (rectsEqualRounded(before, rect)) {
+                inPlace++;
+                continue;
+            }
+            win.setFrameGeometry(rect);
+            this.transientLinks.moveChildren(windowId, rect.x - before.x, rect.y - before.y);
+            written++;
+        }
+        return { written, inPlace };
+    }
+
+    /** Moves the KWin-active window to `targetIndex` and follows it, when it is free-floating in the active row.
+     * It stays where it is on screen: it rests at its current frame and is excluded from the transition. */
+    private moveActiveFloatingToStrip(targetIndex: number): boolean {
+        const active = this.workspaceAdapter.activeWindow();
+        if (active === null || this.floatingRows.stripOf(active.id) !== this.activeStripIndex) {
+            return false;
+        }
+        this.floatingRows.setResting(active.id, active.frameGeometry());
+        this.floatingRows.moveTo(active.id, targetIndex);
+        this.switchToStrip(targetIndex, active.id);
+        return true;
     }
 
     private moveFocusedWindowToStrip(
@@ -638,7 +758,7 @@ export class StripStack {
             return; // you can't prune the strip you're standing in
         }
         const strip = this.strips.get(index);
-        if (strip === undefined || !strip.isEmpty()) {
+        if (strip === undefined || !strip.isEmpty() || this.floatingRows.idsIn(index).length > 0) {
             return;
         }
         this.strips.delete(index);
