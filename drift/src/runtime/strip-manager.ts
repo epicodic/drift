@@ -103,6 +103,19 @@ export class StripManager {
         this.ownerByWindow.set(win.id, key);
     }
 
+    /** Assigns a free-floating window to the active row of its activity+desktop stack. */
+    addFloatingTo(activity: string, desktop: string, win: WindowAdapter): void {
+        const key = this.keyOf(activity, desktop);
+        this.stack(key).addFloating(win);
+        this.ownerByWindow.set(win.id, key);
+    }
+
+    /** Whether `windowId` is tiled (owned and not free-floating). */
+    isTiled(windowId: string): boolean {
+        const key = this.ownerByWindow.get(windowId);
+        return key !== undefined && (this.stacks.get(key)?.isTiled(windowId) ?? false);
+    }
+
     /** Builds the adopted stacks and records their windows' owners; returns the summed write counts.
      * Owners are recorded for every window the strip stack holds, even when its build throws part-way,
      * so those windows can still be removed or moved. */

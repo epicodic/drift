@@ -24,7 +24,7 @@ export interface AdoptionDeps {
 interface Classified {
     readonly candidates: AdoptionWindow[];
     readonly rules: Map<string, WindowRule>;
-    readonly counts: { undocked: number; ruleFloated: number; ignored: number };
+    readonly counts: { undocked: number; floated: number; ignored: number };
 }
 
 export function adoptRunningWindows(deps: AdoptionDeps): void {
@@ -34,10 +34,10 @@ export function adoptRunningWindows(deps: AdoptionDeps): void {
         const repaired = repairSkipTaskbar(all, deps.marks);
         deps.marks.retainOnly(new Set(all.map((win) => win.id)));
         const classified = classify(all, activeId, deps);
-        const { undocked, ruleFloated, ignored } = classified.counts;
+        const { undocked, floated, ignored } = classified.counts;
         debug(
             `adoption: windows=${all.length} skipTaskbarRepaired=${repaired} undocked=${undocked} ` +
-                `ruleFloated=${ruleFloated} candidates=${classified.candidates.length} ignored=${ignored}`,
+                `floated=${floated} candidates=${classified.candidates.length} ignored=${ignored}`,
         );
         const byId = new Map(all.map((win) => [win.id, win] as const));
         const stacks = inferAdoption(classified.candidates, deps.area).map((stack) =>
@@ -69,11 +69,11 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
     const result: Classified = {
         candidates: [],
         rules: new Map(),
-        counts: { undocked: 0, ruleFloated: 0, ignored: 0 },
+        counts: { undocked: 0, floated: 0, ignored: 0 },
     };
     for (const win of all) {
         if (undockMarked.has(win.id)) {
-            const adopted = deps.windowManager.adoptUndocked(win);
+            const adopted = deps.windowManager.adoptUndocked(win).kind !== 'ignored';
             if (adopted) {
                 result.counts.undocked++;
             } else {
@@ -95,8 +95,8 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
             if (admission.rule !== null) {
                 result.rules.set(win.id, admission.rule);
             }
-        } else if (admission.kind === 'rule-float') {
-            result.counts.ruleFloated++;
+        } else if (admission.kind === 'float') {
+            result.counts.floated++;
         } else {
             result.counts.ignored++;
         }

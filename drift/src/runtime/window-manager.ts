@@ -5,10 +5,12 @@
 // to no strip; strip ownership itself is tracked by StripManager.
 //
 // Also matches each newly added window against `settings.windowRules` (docs:
-// 2026-09-06-window-rules-design), once, at add-time: a `float: true` match diverts the
-// window straight to undocked instead of tiling it; a `width`/`align` match is applied to
+// 2026-09-06-window-rules-design), once, at add-time: a `float: true` match makes the
+// window free-floating in its row instead of tiling it; a `width`/`align` match is applied to
 // the column right after it's placed. `screen` is matched but never acted on — logged via
 // `debug()` so the gap stays visible, since nothing in Drift moves windows across monitors.
+// Untileable but floatable windows (dialogs without a parent, utility windows) are free-floating too
+// (docs: 2026-12-16-free-floating-rows-design).
 
 import type { Settings } from '../config/settings';
 import {
@@ -27,12 +29,12 @@ import type { WindowAdapter } from '../kwin/window-adapter';
 import { Layering } from './layering';
 import type { StripManager } from './strip-manager';
 
-/** How adoption treats an already-open window. `tile` and `unassigned` windows are now managed (a later
- * `windowAdded` for them is a no-op); `rule-float` windows are floated as on open. */
+/** How adoption treats an already-open window. `tile`, `float` and `unassigned` windows are now managed (a
+ * later `windowAdded` for them is a no-op). */
 export type AdoptionAdmission =
     | { readonly kind: 'ignored' }
-    | { readonly kind: 'rule-float' }
     | { readonly kind: 'unassigned' }
+    | { readonly kind: 'float'; readonly assignment: { readonly activity: string; readonly desktop: string } }
     | {
           readonly kind: 'tile';
           readonly assignment: { readonly activity: string; readonly desktop: string };
@@ -41,12 +43,14 @@ export type AdoptionAdmission =
 
 type Admission =
     | { readonly kind: 'ignored' }
-    | { readonly kind: 'rule-float' }
+    | { readonly kind: 'float' }
     | { readonly kind: 'tile'; readonly rule: WindowRule | null };
 
 export class WindowManager {
     private readonly unsubscribeByWindow = new Map<string, () => void>();
     private readonly undocked = new Set<string>();
+    /** Every free-floating window: undocked, rule-floated, or untileable but floatable. */
+    private readonly floating = new Set<string>();
     private readonly windowRules: WindowRule[];
     /** The window KWin last reported as active (managed or not), to recognize KWin's focus
      * hand-off while it closes (see `activateWindow`). */
@@ -68,6 +72,10 @@ export class WindowManager {
 
     addWindow(win: WindowAdapter): void {
         const admission = this.admit(win);
+        if (admission.kind === 'float') {
+            this.placeFloating(win);
+            return;
+        }
         if (admission.kind !== 'tile') {
             return;
         }
@@ -81,27 +89,36 @@ export class WindowManager {
      * leaves placement to the adoption build. */
     admitForAdoption(win: WindowAdapter): AdoptionAdmission {
         const admission = this.admit(win);
-        if (admission.kind !== 'tile') {
+        if (admission.kind === 'ignored') {
             return admission;
         }
         const assignment = win.singleAssignment();
         if (assignment === null) {
             return { kind: 'unassigned' };
         }
+        if (admission.kind === 'float') {
+            this.layering.assign(win, 'floating');
+            return { kind: 'float', assignment };
+        }
         this.layering.assign(win, 'tiled');
         return { kind: 'tile', assignment, rule: admission.rule };
     }
 
-    /** Registers a window the user had undocked before Drift started: it stays floating with the
-     * floating layer flag, and the undock toggle redocks it. False when the window is not eligible. */
-    adoptUndocked(win: WindowAdapter): boolean {
+    /** Registers a window the user had undocked before Drift started: it stays free-floating, and the undock
+     * toggle redocks it. Adoption places it in its row. */
+    adoptUndocked(win: WindowAdapter): AdoptionAdmission {
         if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
-            return false;
+            return { kind: 'ignored' };
         }
         this.subscribe(win);
         this.undocked.add(win.id);
+        this.floating.add(win.id);
+        const assignment = win.singleAssignment();
+        if (assignment === null) {
+            return { kind: 'unassigned' };
+        }
         this.layering.assign(win, 'floating');
-        return true;
+        return { kind: 'float', assignment };
     }
 
     removeWindow(win: WindowAdapter): void {
@@ -113,6 +130,7 @@ export class WindowManager {
             this.unsubscribeByWindow.delete(win.id);
         }
         this.undocked.delete(win.id);
+        this.floating.delete(win.id);
         this.layering.forget(win.id);
         const refocusRow = win.id === this.closingActiveWindowId;
         if (refocusRow) {
@@ -163,15 +181,17 @@ export class WindowManager {
         return this.stripManager.activate(win);
     }
 
-    /** Toggles `win` between docked (managed by its strip) and floating/undocked (normal
-     * KWin floating behavior, outside any strip) — docs: 2026-09-06-manual-undock-redock-design. */
+    /** Toggles `win` between docked (tiled in its row) and undocked (free-floating in the same row) — docs:
+     * 2026-09-06-manual-undock-redock-design. */
     toggleFloating(win: WindowAdapter | null): void {
         if (win === null) {
             return;
         }
         if (this.undocked.has(win.id)) {
             this.undocked.delete(win.id);
+            this.floating.delete(win.id);
             this.marks.remove(win.id, 'undocked');
+            this.stripManager.remove(win);
             if (win.singleAssignment() === null) {
                 this.layering.release(win);
             } else {
@@ -179,18 +199,27 @@ export class WindowManager {
             }
             return;
         }
-        if (this.stripManager.ownerOf(win.id) === null) {
+        if (!this.stripManager.isTiled(win.id)) {
             return;
         }
         this.stripManager.remove(win);
-        this.undock(win);
+        this.undocked.add(win.id);
         // Only the user's undock is remembered; rule floats are re-applied from the rule at every start (REQ-8).
         this.marks.add(win.id, 'undocked');
+        this.placeFloating(win);
     }
 
     private admit(win: WindowAdapter): Admission {
-        if (!win.isTileable() || this.unsubscribeByWindow.has(win.id)) {
+        if (this.unsubscribeByWindow.has(win.id)) {
             return { kind: 'ignored' };
+        }
+        if (!win.isTileable()) {
+            if (!win.isFloatable()) {
+                return { kind: 'ignored' };
+            }
+            this.subscribe(win);
+            this.floating.add(win.id);
+            return { kind: 'float' };
         }
         this.subscribe(win);
         const rule = matchRule(this.windowRules, win.resourceClass, win.caption);
@@ -201,8 +230,9 @@ export class WindowManager {
             );
         }
         if (rule?.float === true) {
-            this.undock(win);
-            return { kind: 'rule-float' };
+            this.undocked.add(win.id);
+            this.floating.add(win.id);
+            return { kind: 'float' };
         }
         return { kind: 'tile', rule };
     }
@@ -231,9 +261,6 @@ export class WindowManager {
     }
 
     private reassign(win: WindowAdapter): void {
-        if (this.undocked.has(win.id)) {
-            return;
-        }
         const currentKey = this.stripManager.ownerOf(win.id);
         const assignment = win.singleAssignment();
         const newKey = assignment === null ? null : this.stripManager.keyOf(assignment.activity, assignment.desktop);
@@ -245,15 +272,24 @@ export class WindowManager {
             this.layering.release(win);
             return;
         }
-        this.stripManager.addTo(assignment.activity, assignment.desktop, win);
-        this.layering.assign(win, 'tiled');
+        if (this.floating.has(win.id)) {
+            this.stripManager.addFloatingTo(assignment.activity, assignment.desktop, win);
+            this.layering.assign(win, 'floating');
+        } else {
+            this.stripManager.addTo(assignment.activity, assignment.desktop, win);
+            this.layering.assign(win, 'tiled');
+        }
     }
 
-    /** Marks `win` as undocked and gives it the floating layer — shared by the manual `toggleFloating`
-     * path and a matched `float: true` window rule. */
-    private undock(win: WindowAdapter): void {
-        this.undocked.add(win.id);
-        this.layering.assign(win, 'floating');
+    /** Assigns a free-floating window to the active row of its stack and gives it the floating layer. A window
+     * on several desktops or activities stays unplaced until a reassignment gives it one of each. */
+    private placeFloating(win: WindowAdapter): void {
+        this.floating.add(win.id);
+        const assignment = win.singleAssignment();
+        if (assignment !== null) {
+            this.stripManager.addFloatingTo(assignment.activity, assignment.desktop, win);
+            this.layering.assign(win, 'floating');
+        }
     }
 
     /** Resolves and applies a matched rule's `width`/`align` to the column `win` was just

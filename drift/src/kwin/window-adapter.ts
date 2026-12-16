@@ -11,6 +11,14 @@ import { FOCUS_FLASH_OVERLAY_WINDOW_TITLE } from './focus-flash-overlay';
 import { MINIMAP_OVERLAY_WINDOW_TITLE } from './minimap-overlay';
 import { STRIP_OSD_WINDOW_TITLE } from './strip-osd';
 
+function isDriftOverlay(caption: string): boolean {
+    return (
+        caption === MINIMAP_OVERLAY_WINDOW_TITLE ||
+        caption === FOCUS_FLASH_OVERLAY_WINDOW_TITLE ||
+        caption === STRIP_OSD_WINDOW_TITLE
+    );
+}
+
 export class WindowAdapter {
     constructor(private readonly window: Window) {}
 
@@ -58,9 +66,25 @@ export class WindowAdapter {
             !this.window.skipTaskbar &&
             !this.window.onScreenDisplay &&
             !this.window.deleted &&
-            this.window.caption !== MINIMAP_OVERLAY_WINDOW_TITLE &&
-            this.window.caption !== FOCUS_FLASH_OVERLAY_WINDOW_TITLE &&
-            this.window.caption !== STRIP_OSD_WINDOW_TITLE
+            !isDriftOverlay(this.window.caption)
+        );
+    }
+
+    /** A window Drift keeps free-floating in a row when it does not tile it: a normal, dialog or utility
+     * window that is no transient, special or popup window, not hidden from the taskbar by its client, and no
+     * Drift overlay (docs: 2026-12-16-free-floating-rows-design). */
+    isFloatable(): boolean {
+        return (
+            (this.window.normalWindow || this.window.dialog || this.window.utility) &&
+            !this.window.transient &&
+            !this.window.specialWindow &&
+            !this.window.popupWindow &&
+            this.window.managed &&
+            this.window.pid > -1 &&
+            !this.window.skipTaskbar &&
+            !this.window.onScreenDisplay &&
+            !this.window.deleted &&
+            !isDriftOverlay(this.window.caption)
         );
     }
 

@@ -27,6 +27,8 @@ function fakeWorkspaceAdapter(activity: string, desktop: string): WorkspaceAdapt
 interface FakeStripStack {
     stack: StripStack;
     addWindow: ReturnType<typeof vi.fn>;
+    addFloating: ReturnType<typeof vi.fn>;
+    isTiled: ReturnType<typeof vi.fn>;
     removeWindow: ReturnType<typeof vi.fn>;
     activateWindow: ReturnType<typeof vi.fn>;
     render: ReturnType<typeof vi.fn>;
@@ -41,6 +43,8 @@ interface FakeStripStack {
 
 function fakeStripStack(): FakeStripStack {
     const addWindow = vi.fn();
+    const addFloating = vi.fn();
+    const isTiled = vi.fn<(windowId: string) => boolean>(() => false);
     const removeWindow = vi.fn();
     const activateWindow = vi.fn();
     const render = vi.fn();
@@ -58,6 +62,8 @@ function fakeStripStack(): FakeStripStack {
     const dispose = vi.fn();
     const stack = {
         addWindow,
+        addFloating,
+        isTiled,
         removeWindow,
         activateWindow,
         render,
@@ -72,6 +78,8 @@ function fakeStripStack(): FakeStripStack {
     return {
         stack,
         addWindow,
+        addFloating,
+        isTiled,
         removeWindow,
         activateWindow,
         render,
@@ -469,5 +477,26 @@ describe('StripManager.adopt', () => {
 
         expect(() => manager.adopt([buildStack('d1', 'w1')])).toThrow('render failed');
         expect(manager.ownerOf('w1')).toBe('a|d1');
+    });
+});
+
+describe('StripManager free-floating windows', () => {
+    it('addFloatingTo routes to the stack for the activity and desktop and records the owner', () => {
+        const { manager, created } = makeManager();
+        const win = fakeWin('f');
+
+        manager.addFloatingTo('a', 'd1', win);
+
+        expect(created[0].addFloating).toHaveBeenCalledWith(win);
+        expect(manager.ownerOf('f')).toBe('a|d1');
+    });
+
+    it('isTiled asks the owning stack and is false for unknown windows', () => {
+        const { manager, created } = makeManager();
+        manager.addTo('a', 'd1', fakeWin('t'));
+        created[0].isTiled.mockReturnValue(true);
+
+        expect(manager.isTiled('t')).toBe(true);
+        expect(manager.isTiled('unknown')).toBe(false);
     });
 });
