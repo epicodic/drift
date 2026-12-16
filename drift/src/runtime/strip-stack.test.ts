@@ -11,6 +11,7 @@ import type { Timer } from '../viewport/animator';
 import type { AdoptionBuildRow } from './adoption-build';
 import type { StripDragHooks, Strip } from './strip';
 import { StripStack, type StripFactory } from './strip-stack';
+import type { TransientLinks } from './transient-links';
 
 const AREA: Rect = { x: 0, y: 0, width: 1280, height: 1000 };
 const SETTINGS = { ...DEFAULT_SETTINGS, topMargin: 0, bottomMargin: 0, leftMargin: 0, rightMargin: 0 };
@@ -201,6 +202,7 @@ function makeStack(
     onActiveIndexChanged?: (index: number, direction: EdgeDirection) => void,
     onSnapshot?: (trigger: SnapshotTrigger) => void,
     marks?: WindowMarks,
+    transientLinks?: TransientLinks,
 ) {
     const { factory, created } = recordingFactory();
     const timer = fakeTimer();
@@ -211,7 +213,7 @@ function makeStack(
         timer,
         workspaceAdapter,
         factory,
-        undefined,
+        transientLinks,
         onActiveIndexChanged,
         undefined,
         onSnapshot,
@@ -1560,6 +1562,8 @@ describe('StripStack free-floating windows', () => {
         stack.addFloating(f.win);
         stack.stripUp();
 
+        expect(f.frame().y).toBe(1100); // parked one row below the camera
+
         stack.activateWindow(f.win);
 
         expect(stack.activeIndex()).toBe(1);
@@ -1589,8 +1593,172 @@ describe('StripStack free-floating windows', () => {
 
         stack.moveColumnToStripBelow();
 
+        expect(stack.activeIndex()).toBe(1);
         expect(stack.stripIndexOf('f')).toBe(1);
         expect(created[0].detachFocusedColumn).not.toHaveBeenCalled();
+    });
+
+    it('keeps the moved floating window out of the transition animation', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        try {
+            const { stack, workspaceAdapter, timer } = makeStack({ animationDurationMs: 100 });
+            const f = floatingWin('f');
+            stack.addFloating(f.win);
+            workspaceAdapter.active = f.win;
+            f.setFrameGeometry.mockClear();
+
+            stack.moveWindowToStripAbove();
+            vi.setSystemTime(50);
+            timer.fire(); // mid-animation tick
+            vi.setSystemTime(100);
+            timer.fire();
+
+            expect(f.setFrameGeometry).not.toHaveBeenCalled();
+            expect(f.frame()).toEqual({ x: 100, y: 100, width: 400, height: 300 });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('keeps the rect captured at the move when the row is left mid-animation', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        try {
+            const { stack, workspaceAdapter, timer, created } = makeStack({ animationDurationMs: 100 });
+            created[0].isEmpty.mockReturnValue(false);
+            const f = floatingWin('f');
+            stack.addFloating(f.win);
+            workspaceAdapter.active = f.win;
+            f.win.setFrameGeometry({ x: 500, y: 200, width: 400, height: 300 }); // the user moved it
+
+            stack.moveWindowToStripAbove(); // 0 -> -1, still animating when we leave -1 again
+            stack.stripDown();
+            vi.setSystemTime(100);
+            timer.fire();
+            stack.stripUp();
+            vi.setSystemTime(200);
+            timer.fire();
+
+            expect(stack.activeIndex()).toBe(-1);
+            expect(f.frame()).toEqual({ x: 500, y: 200, width: 400, height: 300 });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not capture a mid-animation frame as the resting rect', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        try {
+            const { stack, timer, created } = makeStack({ animationDurationMs: 100 });
+            created[0].isEmpty.mockReturnValue(false);
+            stack.stripDown();
+            vi.setSystemTime(100);
+            timer.fire();
+            const f = floatingWin('f');
+            stack.addFloating(f.win); // rests at (100, 100) in row 1
+            stack.stripUp();
+            vi.setSystemTime(200);
+            timer.fire();
+            stack.stripDown(); // row 1 slides in
+            vi.setSystemTime(250);
+            timer.fire();
+            expect(f.frame().y).toBeGreaterThan(100); // mid-flight, not at rest
+            expect(f.frame().y).toBeLessThan(1100);
+
+            stack.stripDown(); // leave row 1 while it is still animating
+            vi.setSystemTime(350);
+            timer.fire();
+            stack.stripUp();
+            vi.setSystemTime(450);
+            timer.fire();
+
+            expect(stack.activeIndex()).toBe(1);
+            expect(f.frame()).toEqual({ x: 100, y: 100, width: 400, height: 300 });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('snaps a floating window in an uninvolved row to its resting offset', () => {
+        const { stack, created } = makeStack({ animationDurationMs: 0 });
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+        created[1].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+        const f = floatingWin('f');
+        stack.addFloating(f.win); // row 2
+        stack.stripUp();
+        stack.stripUp();
+        expect(f.frame().y).toBe(2100);
+
+        stack.stripDown(); // 0 -> 1: row 2 is neither the old nor the new row
+
+        expect(f.frame()).toEqual({ x: 100, y: 1100, width: 400, height: 300 });
+    });
+
+    it('carries the transient children of a parked floating window', () => {
+        const moveChildren = vi.fn();
+        const links = { moveChildren } as unknown as TransientLinks;
+        const { stack } = makeStack({ animationDurationMs: 0 }, undefined, undefined, undefined, links);
+        stack.addFloating(floatingWin('f').win);
+
+        stack.stripDown();
+
+        expect(moveChildren).toHaveBeenCalledWith('f', 0, -1000);
+    });
+
+    it('does not rewrite a parked window that is already at its placed rect', () => {
+        const { stack, created } = makeStack({ animationDurationMs: 0 });
+        created[0].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+        created[1].isEmpty.mockReturnValue(false);
+        stack.stripDown();
+        const f = floatingWin('f');
+        stack.addFloating(f.win); // row 2
+        stack.stripUp();
+        stack.stripUp();
+        f.win.setFrameGeometry({ x: 100, y: 1100, width: 400, height: 300 }); // where a 0 -> 1 switch places it
+        f.setFrameGeometry.mockClear();
+
+        stack.stripDown();
+
+        expect(f.setFrameGeometry).not.toHaveBeenCalled();
+    });
+
+    it('returns a moved floating window to the position the user gave it', () => {
+        const { stack, workspaceAdapter } = makeStack({ animationDurationMs: 0 });
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        workspaceAdapter.active = f.win;
+        f.win.setFrameGeometry({ x: 500, y: 200, width: 400, height: 300 });
+
+        stack.moveWindowToStripAbove();
+        stack.stripDown();
+        stack.stripUp();
+
+        expect(stack.activeIndex()).toBe(-1);
+        expect(f.frame()).toEqual({ x: 500, y: 200, width: 400, height: 300 });
+    });
+
+    it('shows a moved floating window in the taskbar and parks it with its new row', () => {
+        const marks = createMemoryWindowMarks();
+        const { stack, workspaceAdapter } = makeStack({ animationDurationMs: 0 }, undefined, undefined, marks);
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        workspaceAdapter.active = f.win;
+
+        stack.moveWindowToStripAbove();
+
+        expect(f.setSkipTaskbar).not.toHaveBeenCalledWith(true);
+        expect(f.setSkipTaskbar).toHaveBeenLastCalledWith(false);
+        expect(marks.has('f', 'skipTaskbar')).toBe(false);
+
+        stack.stripDown();
+
+        expect(f.setSkipTaskbar).toHaveBeenLastCalledWith(true);
+        expect(marks.has('f', 'skipTaskbar')).toBe(true);
     });
 
     it('refocuses the row when the active floating window closes', () => {
