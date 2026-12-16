@@ -22,7 +22,7 @@ Columns can hold more than one window, stacked vertically (`Super+I` absorbs the
 | Strip / stacked navigation | Yes — `StripStack` strips nested inside each activity/desktop strip, paged with `Meta+Page_Up`/`Meta+Page_Down` (`Meta+Ctrl+Up`/`Down` moves the focused window along, `Meta+Ctrl+Page_Up`/`Down` moves the whole column) | Yes — a "workspace stack" you page through (`Super+PageUp/PageDown`, `Super+`` `) |
 | Window rules | Not yet — design drafted, see [roadmap](roadmap.md) | Yes — "winprops": per `wm_class`/`title` rules (`preferredWidth`, force-floating via `scratch_layer`) |
 | Minimap / position indicator | Yes — a spatial overlay (columns, thumbnails, viewport rect), auto-shown on column-step and auto-hidden after `minimapAutoHideMs` | Yes — both a `minimap.js` overlay and a persistent "window position bar" in the top bar |
-| Floating escape hatch (Drift's "undock/redock") | Yes — `Meta+Space` toggles docked/floating, with optional `keepAbove` | Yes — the "scratch layer": toggle a window between tiled and always-on-top floating |
+| Floating escape hatch (Drift's "undock/redock") | Yes — `Meta+Space` toggles docked/floating, with floating windows kept above or tiled windows kept below (`floatingLayering`) | Yes — the "scratch layer": toggle a window between tiled and always-on-top floating |
 | Mouse/touch navigation | Click-to-activate only | Click-to-activate, mouse wheel on the top bar, and 3-finger touchpad swipes (Wayland) |
 | Column/window reordering | Live mouse drag-to-reorder | Primarily keybindings (`Super+Ctrl+Left/Right`, take/drop mode); no continuous drag-to-reorder |
 | Focus-scroll behavior | One fixed "reveal" behavior | Switchable "focus modes" (`DEFAULT` free-scroll, `CENTER` always-centered, `EDGE` snap-to-edge) |
