@@ -8,13 +8,19 @@ import { debug } from '../debug';
 import { formatWindow } from '../debug/log-format';
 import type { WindowAdapter } from '../kwin/window-adapter';
 import type { WorkspaceAdapter } from '../kwin/workspace-adapter';
-import type { AdoptionBuildColumn, AdoptionBuildRow, AdoptionBuildStack, AdoptionBuildTile } from './adoption-build';
+import type {
+    AdoptionBuildColumn,
+    AdoptionBuildFloating,
+    AdoptionBuildRow,
+    AdoptionBuildStack,
+    AdoptionBuildTile,
+} from './adoption-build';
 import type { StripManager } from './strip-manager';
 import type { WindowManager } from './window-manager';
 
 export interface AdoptionDeps {
     readonly workspace: Pick<WorkspaceAdapter, 'windowList' | 'activeWindow'>;
-    readonly windowManager: Pick<WindowManager, 'admitForAdoption' | 'adoptUndocked'>;
+    readonly windowManager: Pick<WindowManager, 'admitForAdoption' | 'adoptUndocked' | 'clearStaleLayers'>;
     readonly stripManager: Pick<StripManager, 'adopt'>;
     readonly marks: WindowMarks;
     /** The raw working area: the rect StripStack spaces rows by. */
@@ -41,10 +47,11 @@ export function adoptRunningWindows(deps: AdoptionDeps): void {
         );
         const byId = new Map(all.map((win) => [win.id, win] as const));
         const stacks = inferAdoption(classified.candidates, deps.area).map((stack) =>
-            toBuildStack(stack, byId, classified.rules, activeId),
+            toBuildStack(stack, byId, classified.rules, activeId, deps.area),
         );
         stacks.forEach(logStack);
         const count = deps.stripManager.adopt(stacks);
+        deps.windowManager.clearStaleLayers(all);
         debug(`adoption: render written=${count.written} inPlace=${count.inPlace}`);
     });
 }
@@ -72,18 +79,18 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
         counts: { undocked: 0, floated: 0, ignored: 0 },
     };
     for (const win of all) {
-        if (undockMarked.has(win.id)) {
-            const adopted = deps.windowManager.adoptUndocked(win).kind !== 'ignored';
-            if (adopted) {
-                result.counts.undocked++;
-            } else {
-                result.counts.ignored++;
+        const marked = undockMarked.has(win.id);
+        let admission = marked ? deps.windowManager.adoptUndocked(win) : deps.windowManager.admitForAdoption(win);
+        let undocked = marked && admission.kind !== 'ignored';
+        if (marked && admission.kind === 'ignored') {
+            // No longer tileable: it may still be a free-floating window, and the undock mark is stale.
+            admission = deps.windowManager.admitForAdoption(win);
+            if (admission.kind !== 'ignored') {
+                deps.marks.remove(win.id, 'undocked');
             }
-            debug(`adoption: ${adopted ? 'undocked' : 'ignored'} ${formatWindow(win)}`);
-            continue;
+            undocked = false;
         }
-        const admission = deps.windowManager.admitForAdoption(win);
-        if (admission.kind === 'tile') {
+        if (admission.kind === 'tile' || admission.kind === 'float') {
             result.candidates.push({
                 id: win.id,
                 frame: win.frameGeometry(),
@@ -91,13 +98,19 @@ function classify(all: readonly WindowAdapter[], activeId: string | null, deps: 
                 desktop: admission.assignment.desktop,
                 minimized: win.isMinimized(),
                 active: win.id === activeId,
+                floating: admission.kind === 'float',
             });
-            if (admission.rule !== null) {
-                result.rules.set(win.id, admission.rule);
+        }
+        if (admission.kind === 'tile' && admission.rule !== null) {
+            result.rules.set(win.id, admission.rule);
+        }
+        if (admission.kind === 'float') {
+            if (undocked) {
+                result.counts.undocked++;
+            } else {
+                result.counts.floated++;
             }
-        } else if (admission.kind === 'float') {
-            result.counts.floated++;
-        } else {
+        } else if (admission.kind !== 'tile') {
             result.counts.ignored++;
         }
         debug(`adoption: ${admission.kind} ${formatWindow(win)}`);
@@ -110,12 +123,13 @@ function toBuildStack(
     byId: ReadonlyMap<string, WindowAdapter>,
     rules: ReadonlyMap<string, WindowRule>,
     activeId: string | null,
+    area: Rect,
 ): AdoptionBuildStack {
     return {
         activity: stack.activity,
         desktop: stack.desktop,
         activeRow: stack.activeRow,
-        rows: stack.rows.map((row) => toBuildRow(row, byId, rules, activeId)),
+        rows: stack.rows.map((row) => toBuildRow(row, byId, rules, activeId, area)),
     };
 }
 
@@ -124,6 +138,7 @@ function toBuildRow(
     byId: ReadonlyMap<string, WindowAdapter>,
     rules: ReadonlyMap<string, WindowRule>,
     activeId: string | null,
+    area: Rect,
 ): AdoptionBuildRow {
     const columns: AdoptionBuildColumn[] = [];
     for (const column of row.columns) {
@@ -141,8 +156,22 @@ function toBuildRow(
             columns.push({ width: ruleWidth(tiles, rules) ?? column.width, tiles, align: ruleAlign(tiles, rules) });
         }
     }
+    const floating: AdoptionBuildFloating[] = [];
+    for (const windowId of row.floating) {
+        const win = byId.get(windowId);
+        if (win === undefined) {
+            debug(`adoption: no window for id ${windowId}, skipped`);
+            continue;
+        }
+        const frame = win.frameGeometry();
+        floating.push({
+            win,
+            resting: { x: frame.x, y: frame.y - row.index * area.height, width: frame.width, height: frame.height },
+        });
+    }
+    // Tile-only: it drives Strip.adoptColumns focus. An active floating window picks the row via inferAdoption.
     const holdsActive = columns.some((column) => column.tiles.some((tile) => tile.win.id === activeId));
-    return { index: row.index, columns, focusWindowId: holdsActive ? activeId : null };
+    return { index: row.index, columns, focusWindowId: holdsActive ? activeId : null, floating };
 }
 
 /** The width of the topmost tile whose rule sets one; undefined to keep the inferred width. */
@@ -169,7 +198,9 @@ function ruleAlign(tiles: readonly AdoptionBuildTile[], rules: ReadonlyMap<strin
 function logStack(stack: AdoptionBuildStack): void {
     const focus = stack.rows.map((row) => row.focusWindowId).find((id) => id !== null) ?? 'none';
     const rows = stack.rows.map((row) => row.index).join(',');
+    const floating = stack.rows.flatMap((row) => row.floating.map((entry) => entry.win.id)).join(',') || 'none';
     debug(
-        `adoption: stack=${stack.activity}|${stack.desktop} rows=${rows} activeRow=${stack.activeRow} focus=${focus}`,
+        `adoption: stack=${stack.activity}|${stack.desktop} rows=${rows} activeRow=${stack.activeRow} ` +
+            `focus=${focus} floating=${floating}`,
     );
 }

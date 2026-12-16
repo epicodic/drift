@@ -146,6 +146,11 @@ export class StripManager {
                     }
                 }
             }
+            for (const entry of row.floating) {
+                if (stack.stripIndexOf(entry.win.id) !== null) {
+                    this.ownerByWindow.set(entry.win.id, key);
+                }
+            }
         }
     }
 

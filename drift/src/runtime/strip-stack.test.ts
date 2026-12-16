@@ -1403,6 +1403,7 @@ describe('StripStack.adopt', () => {
         return {
             index,
             focusWindowId: null,
+            floating: [],
             columns: ids.map((id) => ({ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] })),
         };
     }
@@ -1468,6 +1469,36 @@ describe('StripStack.adopt', () => {
 });
 
 describe('StripStack free-floating windows', () => {
+    it('adopts a floating window into its row and parks it there', () => {
+        const marks = createMemoryWindowMarks();
+        const { stack } = makeStack({}, undefined, undefined, marks);
+        const f = floatingWin('f', { x: 100, y: 1100, width: 400, height: 300 });
+
+        stack.adopt(
+            [
+                { index: 0, columns: [], focusWindowId: null, floating: [] },
+                {
+                    index: 1,
+                    columns: [],
+                    focusWindowId: null,
+                    floating: [{ win: f.win, resting: { x: 100, y: 100, width: 400, height: 300 } }],
+                },
+            ],
+            0,
+        );
+
+        expect(stack.stripIndexOf('f')).toBe(1);
+        expect(f.frame()).toEqual({ x: 100, y: 1100, width: 400, height: 300 });
+        expect(marks.has('f', 'skipTaskbar')).toBe(true);
+    });
+
+    it('skips adoption when the stack already holds a floating window', () => {
+        const { stack } = makeStack();
+        stack.addFloating(floatingWin('f').win);
+
+        expect(stack.adopt([], 0)).toBeNull();
+    });
+
     it('assigns a floating window to the active row at its current frame', () => {
         const { stack } = makeStack();
         const f = floatingWin('f');

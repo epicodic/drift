@@ -107,7 +107,7 @@ export class StripStack {
      * follow the rows as after a switch (one batch). Each row renders once at its resting offset.
      * Returns the write counts, or null when the stack already holds windows (then nothing is built). */
     adopt(rows: readonly AdoptionBuildRow[], activeRow: number): AdoptionRenderCount | null {
-        if (this.stripByWindow.size > 0) {
+        if (this.stripByWindow.size > 0 || this.floatingRows.size() > 0) {
             debug('adoption: stack not empty, skipped');
             return null;
         }
@@ -118,6 +118,10 @@ export class StripStack {
                 for (const tile of column.tiles) {
                     this.stripByWindow.set(tile.win.id, row.index);
                 }
+            }
+            for (const entry of row.floating) {
+                this.floatingWindows.set(entry.win.id, entry.win);
+                this.floatingRows.assign(entry.win.id, row.index, entry.resting);
             }
         }
         this.strip(activeRow);
@@ -138,9 +142,13 @@ export class StripStack {
         });
         const count: AdoptionRenderCount = { written: 0, inPlace: 0 };
         for (const [index, strip] of this.strips) {
-            const rowCount = strip.renderAdopted(this.restingOffset(this.cameraY, index));
+            const offset = this.restingOffset(this.cameraY, index);
+            const rowCount = strip.renderAdopted(offset);
             count.written += rowCount.written;
             count.inPlace += rowCount.inPlace;
+            const floatingWritten = this.renderFloating(index, offset);
+            count.written += floatingWritten;
+            count.inPlace += this.floatingRows.idsIn(index).length - floatingWritten;
         }
         return count;
     }

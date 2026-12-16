@@ -2713,6 +2713,7 @@ describe('Strip adoption', () => {
         return {
             index: 0,
             focusWindowId,
+            floating: [],
             columns: columns.map((column) => ({
                 width: column.width,
                 align: column.align ?? null,

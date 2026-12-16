@@ -436,6 +436,7 @@ describe('StripManager.adopt', () => {
                 {
                     index: 0,
                     focusWindowId: null,
+                    floating: [],
                     columns: [{ width: 400, align: null, tiles: [{ win: fakeWin(id), height: 1000 }] }],
                 },
             ],

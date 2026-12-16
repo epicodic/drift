@@ -32,6 +32,7 @@ function testWin(
         assignment?: { activity: string; desktop: string } | null;
         resourceClass?: string;
         keepAbove?: boolean;
+        floatable?: boolean;
     } = {},
 ): TestWin {
     let skipTaskbar = options.skipTaskbar ?? false;
@@ -59,7 +60,7 @@ function testWin(
         setKeepAbove,
         setKeepBelow,
         isFullScreen: () => false,
-        isFloatable: () => false,
+        isFloatable: () => options.floatable ?? false,
         onFullScreenChanged: () => () => {},
         onMaximizedAboutToChange: () => () => {},
         setFrameGeometry,
@@ -99,7 +100,13 @@ function setup(
         built().flatMap((stack) =>
             stack.rows.flatMap((row) => row.columns.flatMap((column) => column.tiles.map((tile) => tile.win.id))),
         );
-    return { run, built, builtIds, adopt, addTo, marks, windowManager, clearActiveWindow };
+    const builtFloating = (): [string, number, Rect][] =>
+        built().flatMap((stack) =>
+            stack.rows.flatMap((row) =>
+                row.floating.map((entry) => [entry.win.id, row.index, entry.resting] as [string, number, Rect]),
+            ),
+        );
+    return { run, built, builtIds, builtFloating, adopt, addTo, marks, windowManager, clearActiveWindow };
 }
 
 describe('adoptRunningWindows', () => {
@@ -175,6 +182,72 @@ describe('adoptRunningWindows', () => {
         expect(w3.setKeepBelow).toHaveBeenCalledWith(true);
         expect(w3.setKeepAbove).not.toHaveBeenCalled();
         expect(marks.has('w3', 'undocked')).toBe(false);
+    });
+
+    it('adopts an untileable floatable window into the row band of its geometry with a band-0 resting rect', () => {
+        const t1 = testWin('t1');
+        const dlg = testWin('dlg', {
+            tileable: false,
+            floatable: true,
+            frame: { x: 100, y: 1100, width: 400, height: 300 },
+        });
+        const t = setup([t1, dlg]);
+
+        t.run();
+
+        expect(t.builtFloating()).toEqual([['dlg', 1, { x: 100, y: 100, width: 400, height: 300 }]]);
+        expect(t.builtIds()).toEqual(['t1']);
+    });
+
+    it('adopts an undock-marked window as floating in its row', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('u', 'undocked');
+        const u = testWin('u', { frame: { x: 0, y: 0, width: 400, height: 300 } });
+        const t = setup([u], { marks });
+
+        t.run();
+
+        expect(t.builtFloating()).toEqual([['u', 0, { x: 0, y: 0, width: 400, height: 300 }]]);
+    });
+
+    it('adopts an undock-marked window that is no longer tileable as floating when it is floatable, and drops the mark', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('u', 'undocked');
+        const u = testWin('u', {
+            tileable: false,
+            floatable: true,
+            frame: { x: 10, y: 1020, width: 400, height: 300 },
+        });
+        const t = setup([u], { marks });
+
+        t.run();
+
+        expect(t.builtFloating()).toEqual([['u', 1, { x: 10, y: 20, width: 400, height: 300 }]]);
+        expect(marks.has('u', 'undocked')).toBe(false);
+    });
+
+    it('clears a stale keepAbove mark on a window that is no longer managed', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('gone', 'keepAbove');
+        const gone = testWin('gone', { tileable: false, floatable: false });
+        const t = setup([gone], { marks });
+
+        t.run();
+
+        expect(gone.setKeepAbove).toHaveBeenCalledWith(false);
+        expect(marks.has('gone', 'keepAbove')).toBe(false);
+    });
+
+    it('keeps keepBelow on an adopted tile without rewriting it', () => {
+        const marks = createMemoryWindowMarks();
+        marks.add('t1', 'keepBelow');
+        const t1 = testWin('t1');
+        const t = setup([t1], { marks });
+
+        t.run();
+
+        expect(marks.has('t1', 'keepBelow')).toBe(true);
+        expect(t1.setKeepBelow).not.toHaveBeenCalled();
     });
 
     it('gives the undocked mark precedence over a float rule', () => {

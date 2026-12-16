@@ -121,6 +121,11 @@ export class WindowManager {
         return { kind: 'float', assignment };
     }
 
+    /** Clears layer flags Drift marked on windows that got no role this start (adoption). */
+    clearStaleLayers(windows: readonly WindowAdapter[]): void {
+        this.layering.clearStale(windows);
+    }
+
     removeWindow(win: WindowAdapter): void {
         // A closed window loses both marks, whether or not Drift managed it (ADR-1).
         this.marks.forgetWindow(win.id);

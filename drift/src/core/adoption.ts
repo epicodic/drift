@@ -12,6 +12,8 @@ export interface AdoptionWindow {
     /** Carried for the caller; the inference places a minimized window by its geometry like any other. */
     readonly minimized: boolean;
     readonly active: boolean;
+    /** A free-floating window: it decides its row band and may be the active one, but never forms a column. */
+    readonly floating?: boolean;
 }
 
 export interface AdoptedTile {
@@ -32,6 +34,8 @@ export interface AdoptedRow {
     readonly index: number;
     /** Left to right. */
     readonly columns: readonly AdoptedColumn[];
+    /** Free-floating window ids in this band. */
+    readonly floating: readonly string[];
 }
 
 export interface AdoptedStack {
@@ -39,7 +43,7 @@ export interface AdoptedStack {
     readonly desktop: string;
     /** Index of the row to make active; may name a band with no row (the strip stack creates it lazily). */
     readonly activeRow: number;
-    /** Ascending by index; only bands that hold at least one window. */
+    /** Ascending by index; only bands that hold at least one window, tiled or floating. */
     readonly rows: readonly AdoptedRow[];
 }
 
@@ -167,7 +171,14 @@ function inferStack(group: StackGroup, area: Rect): AdoptedStack {
     }
     const rows = Array.from(bands.keys())
         .sort((a, b) => a - b)
-        .map((index) => ({ index, columns: inferColumns(bands.get(index) ?? []) }));
+        .map((index) => {
+            const members = bands.get(index) ?? [];
+            return {
+                index,
+                columns: inferColumns(members.filter((window) => window.floating !== true)),
+                floating: members.filter((window) => window.floating === true).map((window) => window.id),
+            };
+        });
     const active = group.windows.find((window) => window.active);
     const activeRow = active ? rowBand(active.frame, area) : 0;
     return { activity: group.activity, desktop: group.desktop, activeRow, rows };

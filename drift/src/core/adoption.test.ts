@@ -260,3 +260,27 @@ describe('inferAdoption active row (REQ-7)', () => {
         expect(result[0]?.rows).toEqual([{ index: 1, columns: [['min']] }]);
     });
 });
+
+describe('inferAdoption with free-floating windows', () => {
+    it('puts a floating window in the row band of its centre, never in a column', () => {
+        const result = inferAdoption(
+            [win('t', 0, 40, 800, 900), win('f', 100, 1140, 400, 300, { floating: true })],
+            AREA,
+        );
+
+        expect(result[0]?.rows.map((row) => [row.index, row.floating])).toEqual([
+            [0, []],
+            [1, ['f']],
+        ]);
+        expect(result[0]?.rows[1]?.columns).toEqual([]);
+    });
+
+    it('lets an active floating window choose the active row', () => {
+        const result = inferAdoption(
+            [win('t', 0, 40, 800, 900), win('f', 0, -860, 400, 300, { floating: true, active: true })],
+            AREA,
+        );
+
+        expect(result[0]?.activeRow).toBe(-1);
+    });
+});
