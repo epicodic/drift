@@ -48,7 +48,8 @@ function testWin(
         id,
         caption: id,
         resourceClass: options.resourceClass ?? 'app',
-        keepAbove: options.keepAbove ?? false,
+        keepAbove: () => options.keepAbove ?? false,
+        keepBelow: () => false,
         isTileable: () => (options.tileable ?? true) && !skipTaskbar,
         singleAssignment: () => assignment,
         frameGeometry: () => options.frame ?? { x: 0, y: 0, width: 400, height: 1000 },
@@ -179,7 +180,7 @@ describe('adoptRunningWindows', () => {
 
         t.windowManager.toggleFloating(w3.win);
         expect(t.addTo).toHaveBeenCalledWith('a', 'd1', w3.win);
-        expect(w3.setKeepBelow).toHaveBeenCalledWith(true);
+        expect(w3.setKeepBelow).not.toHaveBeenCalled();
         expect(w3.setKeepAbove).not.toHaveBeenCalled();
         expect(marks.has('w3', 'undocked')).toBe(false);
     });

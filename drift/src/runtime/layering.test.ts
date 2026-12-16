@@ -4,12 +4,18 @@ import type { WindowAdapter } from '../kwin/window-adapter';
 import { Layering } from './layering';
 
 function fakeWin(id: string, fullScreen = false) {
-    const state = { fullScreen };
-    const setKeepBelow = vi.fn();
-    const setKeepAbove = vi.fn();
+    const state = { fullScreen, keepAbove: false, keepBelow: false };
+    const setKeepBelow = vi.fn((value: boolean) => {
+        state.keepBelow = value;
+    });
+    const setKeepAbove = vi.fn((value: boolean) => {
+        state.keepAbove = value;
+    });
     const win = {
         id,
         isFullScreen: () => state.fullScreen,
+        keepAbove: () => state.keepAbove,
+        keepBelow: () => state.keepBelow,
         setKeepBelow,
         setKeepAbove,
     } as unknown as WindowAdapter;
@@ -126,5 +132,41 @@ describe('Layering', () => {
         expect(stale.setKeepAbove).toHaveBeenCalledWith(false);
         expect(marks.has('stale', 'keepAbove')).toBe(false);
         expect(marks.has('kept', 'keepBelow')).toBe(true);
+    });
+
+    it('does not set keepBelow over a keepAbove the user set', () => {
+        const marks = createMemoryWindowMarks();
+        const w = fakeWin('w');
+        w.state.keepAbove = true;
+
+        new Layering('tiledKeepBelow', marks).assign(w.win, 'tiled');
+
+        expect(w.setKeepBelow).not.toHaveBeenCalled();
+        expect(marks.has('w', 'keepBelow')).toBe(false);
+    });
+
+    it('does not set keepAbove over a keepBelow the user set', () => {
+        const marks = createMemoryWindowMarks();
+        const w = fakeWin('w');
+        w.state.keepBelow = true;
+
+        new Layering('floatingKeepAbove', marks).assign(w.win, 'floating');
+
+        expect(w.setKeepAbove).not.toHaveBeenCalled();
+        expect(marks.has('w', 'keepAbove')).toBe(false);
+    });
+
+    it('replaces its own keepAbove with keepBelow when a window becomes tiled', () => {
+        const marks = createMemoryWindowMarks();
+        const w = fakeWin('w');
+        const layering = new Layering('floatingKeepAbove', marks);
+        layering.assign(w.win, 'floating');
+
+        new Layering('tiledKeepBelow', marks).assign(w.win, 'tiled');
+
+        expect(w.setKeepAbove).toHaveBeenLastCalledWith(false);
+        expect(w.state.keepBelow).toBe(true);
+        expect(marks.has('w', 'keepBelow')).toBe(true);
+        expect(marks.has('w', 'keepAbove')).toBe(false);
     });
 });

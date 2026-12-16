@@ -171,6 +171,12 @@ describe('WindowAdapter.isFloatable', () => {
         expect(new WindowAdapter(window).isFloatable()).toBe(false);
     });
 
+    it('rejects fullscreen windows', () => {
+        const window = createWindow({ fullScreen: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
     it('rejects windows that are not normal, dialog or utility', () => {
         const window = createWindow({ normalWindow: false, dialog: false, utility: false });
 
@@ -575,5 +581,41 @@ describe('boundary logging of window signals', () => {
         signals.frameGeometryChanged.fire({ x: 0, y: 0, width: 1, height: 1 });
         expect(events).toEqual(['handler']);
         expect(identityReads).toBe(0);
+    });
+});
+
+describe('WindowAdapter.onMaximizedAboutToChange', () => {
+    function maximizeCase(): { adapter: WindowAdapter; signal: FakeSignal<[number]>; seen: boolean[] } {
+        const signal = fakeSignal<[number]>();
+        const window = createWindow({ maximizedAboutToChange: signal } as unknown as Partial<Window>);
+        const adapter = new WindowAdapter(window);
+        const seen: boolean[] = [];
+        adapter.onMaximizedAboutToChange((maximized) => void seen.push(maximized));
+        return { adapter, signal, seen };
+    }
+
+    it('reports a restore (mode 0) as not maximized', () => {
+        const { signal, seen } = maximizeCase();
+
+        signal.fire(0);
+
+        expect(seen).toEqual([false]);
+    });
+
+    it('reports a vertical-only or horizontal-only maximize (modes 1 and 2) as not maximized', () => {
+        const { signal, seen } = maximizeCase();
+
+        signal.fire(1);
+        signal.fire(2);
+
+        expect(seen).toEqual([false, false]);
+    });
+
+    it('reports a full maximize (mode 3) as maximized', () => {
+        const { signal, seen } = maximizeCase();
+
+        signal.fire(3);
+
+        expect(seen).toEqual([true]);
     });
 });

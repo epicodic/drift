@@ -161,7 +161,8 @@ Implementation: [`2026-09-06-manual-undock-redock-design.md`](agents/specs/2026-
 
 ### Free-floating windows
 
-A window Drift does not tile — undocked, floated by a rule, or a dialog or utility window without a parent — belongs to the row that was active when it appeared.
+A window Drift does not tile belongs to the row that was active when it appeared.
+Free-floating windows are undocked windows, windows floated by a rule, and untileable normal, dialog or utility windows without a parent, such as dialogs, non-resizable windows and modal windows; fullscreen windows are excluded and stay unmanaged.
 It slides away with its row on a row switch and comes back with it, but stays put when the row scrolls sideways.
 Activating it from a parked row pages there, and it gets the focus flash like any managed window.
 The move-to-row shortcuts move it to the row above or below.
@@ -170,7 +171,8 @@ A free-floating window on several desktops or activities is not placed in a row 
 `floatingLayering` decides how free-floating windows stay on top: `Keep tiled windows below` (default) gives tiled windows `keepBelow`, `Keep floating windows above` gives free-floating windows `keepAbove`.
 A tiled window loses `keepBelow` while it is fullscreen or maximized.
 Drift learns that a window is maximized only from KWin's maximize signal, so a window that is already maximized when Drift starts counts as not maximized until it is maximized again.
-Drift records every flag it sets and clears only those, so a flag you set by hand stays.
+Drift records every flag it sets and clears only those.
+A flag you set by hand is never cleared or overridden: Drift does not set `keepBelow` on a window you pinned with `keepAbove`, nor `keepAbove` on one you set to `keepBelow`, because KWin drops the opposite flag when one is set.
 
 When Drift starts, undocked, rule-floated and untileable floatable windows are adopted as free-floating windows into the row of their frame centre.
 A window parked in another row stays parked when Drift stops and is adopted back into that row by its geometry.

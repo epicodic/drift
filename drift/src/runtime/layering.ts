@@ -68,18 +68,26 @@ export class Layering {
     }
 
     private write(win: WindowAdapter, flags: LayerFlags): void {
+        // KWin clears keepAbove when keepBelow is set (and the reverse). Drift therefore never sets a flag
+        // over the opposite one the user set by hand, i.e. one the window holds without Drift's mark.
         const belowMarked = this.marks.has(win.id, 'keepBelow');
+        const aboveMarked = this.marks.has(win.id, 'keepAbove');
+        const userAbove = win.keepAbove() && !aboveMarked;
+        const userBelow = win.keepBelow() && !belowMarked;
         if (flags.keepBelow && !belowMarked) {
-            win.setKeepBelow(true);
-            this.marks.add(win.id, 'keepBelow');
+            if (!userAbove) {
+                win.setKeepBelow(true);
+                this.marks.add(win.id, 'keepBelow');
+            }
         } else if (!flags.keepBelow && belowMarked) {
             win.setKeepBelow(false);
             this.marks.remove(win.id, 'keepBelow');
         }
-        const aboveMarked = this.marks.has(win.id, 'keepAbove');
         if (flags.keepAbove && !aboveMarked) {
-            win.setKeepAbove(true);
-            this.marks.add(win.id, 'keepAbove');
+            if (!userBelow) {
+                win.setKeepAbove(true);
+                this.marks.add(win.id, 'keepAbove');
+            }
         } else if (!flags.keepAbove && aboveMarked) {
             win.setKeepAbove(false);
             this.marks.remove(win.id, 'keepAbove');

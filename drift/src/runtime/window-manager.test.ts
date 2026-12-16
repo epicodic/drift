@@ -99,6 +99,8 @@ function fakeWin(
         },
         setKeepAbove: vi.fn(),
         setKeepBelow: vi.fn(),
+        keepAbove: () => false,
+        keepBelow: () => false,
         isFullScreen: () => fullScreen,
         isFloatable: () => options.floatable ?? false,
         onFullScreenChanged: (handler: () => void) => {

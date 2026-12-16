@@ -72,7 +72,7 @@ export class WindowAdapter {
 
     /** A window Drift keeps free-floating in a row when it does not tile it: a normal, dialog or utility
      * window that is no transient, special or popup window, not hidden from the taskbar by its client, and no
-     * Drift overlay (docs: 2026-12-16-free-floating-rows-design). */
+     * Drift overlay; fullscreen windows stay unmanaged (docs: 2026-12-16-free-floating-rows-design). */
     isFloatable(): boolean {
         return (
             (this.window.normalWindow || this.window.dialog || this.window.utility) &&
@@ -84,6 +84,7 @@ export class WindowAdapter {
             !this.window.skipTaskbar &&
             !this.window.onScreenDisplay &&
             !this.window.deleted &&
+            !this.window.fullScreen &&
             !isDriftOverlay(this.window.caption)
         );
     }
@@ -129,6 +130,16 @@ export class WindowAdapter {
     setSkipTaskbar(skipTaskbar: boolean): void {
         logCall('setSkipTaskbar', this, () => ({ skipTaskbar }));
         this.window.skipTaskbar = skipTaskbar;
+    }
+
+    /** Whether the window currently stays above normal windows. */
+    keepAbove(): boolean {
+        return this.window.keepAbove;
+    }
+
+    /** Whether the window currently stays below normal windows. */
+    keepBelow(): boolean {
+        return this.window.keepBelow;
     }
 
     /** Sets whether the window stays above normal windows — `floatingKeepAbove` layering
@@ -257,11 +268,12 @@ export class WindowAdapter {
         return () => this.window.fullScreenChanged.disconnect(wrapped);
     }
 
-    /** `handler(maximized)` runs before KWin applies a maximize or restore. */
+    /** `handler(maximized)` runs before KWin applies a maximize or restore. `maximized` is true only for a
+     * full maximize (mode 3); a vertical- or horizontal-only maximize (modes 1 and 2) counts as not maximized. */
     onMaximizedAboutToChange(handler: (maximized: boolean) => void): () => void {
         const wrapped = (mode: number): void => {
             logSignal('maximizedAboutToChange', this, () => ({ mode }));
-            handler(mode !== 0);
+            handler(mode === 3);
         };
         this.window.maximizedAboutToChange.connect(wrapped);
         return () => this.window.maximizedAboutToChange.disconnect(wrapped);
