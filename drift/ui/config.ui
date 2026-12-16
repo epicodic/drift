@@ -299,7 +299,7 @@
                                         <item row="0" column="1">
                                             <widget class="QComboBox" name="kcfg_floatingLayering">
                                                 <property name="toolTip">
-                                                    <string>How free-floating windows stay on top of tiled ones</string>
+                                                    <string>Which windows Drift pins to a stacking layer</string>
                                                 </property>
                                                 <item>
                                                     <property name="text">

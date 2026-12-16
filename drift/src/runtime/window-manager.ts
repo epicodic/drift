@@ -172,7 +172,11 @@ export class WindowManager {
         if (this.undocked.has(win.id)) {
             this.undocked.delete(win.id);
             this.marks.remove(win.id, 'undocked');
-            this.place(win);
+            if (win.singleAssignment() === null) {
+                this.layering.release(win);
+            } else {
+                this.place(win);
+            }
             return;
         }
         if (this.stripManager.ownerOf(win.id) === null) {
@@ -242,6 +246,7 @@ export class WindowManager {
             return;
         }
         this.stripManager.addTo(assignment.activity, assignment.desktop, win);
+        this.layering.assign(win, 'tiled');
     }
 
     /** Marks `win` as undocked and gives it the floating layer — shared by the manual `toggleFloating`

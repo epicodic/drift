@@ -454,6 +454,36 @@ describe('WindowManager.toggleFloating', () => {
         expect(win.setKeepAbove).toHaveBeenCalledWith(false);
     });
 
+    it('releases a floating window redocked without a single assignment', () => {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings(1));
+        const win = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
+        manager.addWindow(win.win);
+        manager.toggleFloating(win.win);
+        expect(win.setKeepAbove).toHaveBeenLastCalledWith(true);
+
+        win.setAssignment(null);
+        manager.toggleFloating(win.win);
+
+        expect(win.setKeepAbove).toHaveBeenLastCalledWith(false);
+    });
+
+    it('re-tags a tile as tiled when it returns to a single desktop', () => {
+        const sm = fakeStripManager();
+        const manager = new WindowManager(sm.manager, fakeSettings(0));
+        const win = fakeWin('w1', { assignment: { activity: 'a', desktop: 'd1' } });
+        manager.addWindow(win.win);
+
+        win.setAssignment(null);
+        win.fireDesktops();
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(false);
+
+        win.setAssignment({ activity: 'a', desktop: 'd2' });
+        win.fireDesktops();
+
+        expect(win.setKeepBelow).toHaveBeenLastCalledWith(true);
+    });
+
     it('leaves a real window close cleaning up floating state (no stale redock)', () => {
         const sm = fakeStripManager();
         const manager = new WindowManager(sm.manager, fakeSettings());
