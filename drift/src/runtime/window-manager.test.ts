@@ -399,6 +399,44 @@ describe('WindowManager — closing the active window', () => {
 
         expect(sm.activate).toHaveBeenCalledWith(next.win);
     });
+
+    describe('with a free-floating dialog', () => {
+        function dialogScenario() {
+            const sm = fakeStripManager();
+            const manager = new WindowManager(sm.manager, fakeSettings());
+            const dialog = fakeWin('dialog', { tileable: false, floatable: true });
+            const next = fakeWin('next');
+            manager.addWindow(dialog.win);
+            manager.addWindow(next.win);
+            manager.activateWindow(dialog.win);
+            sm.activate.mockClear();
+            return { sm, manager, dialog, next };
+        }
+
+        it('does not follow the hand-off to a window in another row and refocuses the row on removal', () => {
+            const { sm, manager, dialog, next } = dialogScenario();
+
+            dialog.markDeleted();
+            const managed = manager.activateWindow(next.win);
+            manager.removeWindow(dialog.win);
+
+            expect(managed).toBe(false);
+            expect(sm.activate).not.toHaveBeenCalled();
+            expect(sm.remove).toHaveBeenCalledWith(dialog.win, true);
+        });
+
+        it('follows the hand-off to the next window in the same row', () => {
+            const { sm, manager, dialog, next } = dialogScenario();
+            sm.inSameRow.mockImplementation((a, b) => a === 'dialog' && b === 'next');
+            sm.activate.mockReturnValue(true);
+
+            dialog.markDeleted();
+            const managed = manager.activateWindow(next.win);
+
+            expect(sm.activate).toHaveBeenCalledWith(next.win);
+            expect(managed).toBe(true);
+        });
+    });
 });
 
 describe('WindowManager.toggleFloating', () => {

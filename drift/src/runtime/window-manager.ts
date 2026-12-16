@@ -214,6 +214,7 @@ export class WindowManager {
             return { kind: 'ignored' };
         }
         if (!win.isTileable()) {
+            // Window rules are not matched here: rules only shape tiling and rule floats.
             if (!win.isFloatable()) {
                 return { kind: 'ignored' };
             }

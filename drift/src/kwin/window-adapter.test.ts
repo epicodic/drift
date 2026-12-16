@@ -86,6 +86,98 @@ describe('WindowAdapter.id', () => {
     });
 });
 
+describe('WindowAdapter.isFloatable', () => {
+    it('accepts a normal window', () => {
+        const window = createWindow({ normalWindow: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(true);
+    });
+
+    it('accepts a dialog', () => {
+        const window = createWindow({ normalWindow: false, dialog: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(true);
+    });
+
+    it('accepts a utility window', () => {
+        const window = createWindow({ normalWindow: false, utility: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(true);
+    });
+
+    it('rejects transient windows', () => {
+        const window = createWindow({ transient: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects special windows', () => {
+        const window = createWindow({ specialWindow: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects popup windows', () => {
+        const window = createWindow({ popupWindow: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects unmanaged windows', () => {
+        const window = createWindow({ managed: false });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects windows with invalid pid', () => {
+        const window = createWindow({ pid: -1 });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects skip-taskbar windows', () => {
+        const window = createWindow({ skipTaskbar: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects on-screen-display windows', () => {
+        const window = createWindow({ onScreenDisplay: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects deleted windows', () => {
+        const window = createWindow({ deleted: true });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects the minimap overlay window by title', () => {
+        const window = createWindow({ caption: MINIMAP_OVERLAY_WINDOW_TITLE });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects the focus flash overlay window by title', () => {
+        const window = createWindow({ caption: FOCUS_FLASH_OVERLAY_WINDOW_TITLE });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects the strip OSD window by title', () => {
+        const window = createWindow({ caption: STRIP_OSD_WINDOW_TITLE });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+
+    it('rejects windows that are not normal, dialog or utility', () => {
+        const window = createWindow({ normalWindow: false, dialog: false, utility: false });
+
+        expect(new WindowAdapter(window).isFloatable()).toBe(false);
+    });
+});
+
 describe('WindowAdapter.isTileable', () => {
     it('rejects transient windows', () => {
         const window = createWindow({ transient: true });
