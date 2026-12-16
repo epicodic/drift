@@ -37,6 +37,7 @@ function fakeTimer(): ManualTimer {
 
 interface FakeWorkspaceAdapter extends WorkspaceAdapter {
     cursor: { x: number; y: number };
+    active: WindowAdapter | null;
 }
 
 /** `cursor` starts within `AREA`'s bounds and can be mutated by a test to simulate the pointer
@@ -44,9 +45,13 @@ interface FakeWorkspaceAdapter extends WorkspaceAdapter {
 function fakeWorkspaceAdapter(): FakeWorkspaceAdapter {
     const adapter = {
         cursor: { x: 0, y: 500 },
+        active: null as WindowAdapter | null,
         clearActiveWindow: vi.fn(),
         cursorPos(): { x: number; y: number } {
             return adapter.cursor;
+        },
+        activeWindow(): WindowAdapter | null {
+            return adapter.active;
         },
     };
     return adapter as unknown as FakeWorkspaceAdapter;
@@ -173,6 +178,22 @@ function capturedStripDragHooks(fake: FakeStrip): StripDragHooks {
 
 function fakeWin(id: string, rect: Rect = { x: 0, y: 0, width: 400, height: 1000 }): WindowAdapter {
     return { id, setSkipTaskbar: vi.fn(), frameGeometry: () => rect } as unknown as WindowAdapter;
+}
+
+/** A free-floating window fake that tracks its frame. */
+function floatingWin(id: string, rect: Rect = { x: 100, y: 100, width: 400, height: 300 }) {
+    let frame = rect;
+    const setFrameGeometry = vi.fn((next: Rect) => {
+        frame = next;
+    });
+    const setSkipTaskbar = vi.fn();
+    const win = {
+        id,
+        setSkipTaskbar,
+        setFrameGeometry,
+        frameGeometry: () => frame,
+    } as unknown as WindowAdapter;
+    return { win, setFrameGeometry, setSkipTaskbar, frame: () => frame };
 }
 
 function makeStack(
@@ -1441,5 +1462,145 @@ describe('StripStack.adopt', () => {
 
         expect(stack.adopt([buildRow(0, ['w1'])], 0)).toBeNull();
         expect(created[0].adoptColumns).not.toHaveBeenCalled();
+    });
+});
+
+describe('StripStack free-floating windows', () => {
+    it('assigns a floating window to the active row at its current frame', () => {
+        const { stack } = makeStack();
+        const f = floatingWin('f');
+
+        stack.addFloating(f.win);
+
+        expect(stack.stripIndexOf('f')).toBe(0);
+        expect(stack.isTiled('f')).toBe(false);
+        expect(f.setSkipTaskbar).toHaveBeenCalledWith(false);
+    });
+
+    it('parks a floating window with its row and brings it back on return', () => {
+        const { stack } = makeStack({ animationDurationMs: 0 });
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+
+        stack.stripDown();
+        expect(f.frame()).toEqual({ x: 100, y: -900, width: 400, height: 300 });
+        expect(f.setSkipTaskbar).toHaveBeenLastCalledWith(true);
+
+        stack.stripUp();
+        expect(f.frame()).toEqual({ x: 100, y: 100, width: 400, height: 300 });
+        expect(f.setSkipTaskbar).toHaveBeenLastCalledWith(false);
+    });
+
+    it('marks and unmarks a parked floating window', () => {
+        const marks = createMemoryWindowMarks();
+        const { stack } = makeStack({ animationDurationMs: 0 }, undefined, undefined, marks);
+        stack.addFloating(floatingWin('f').win);
+
+        stack.stripDown();
+        expect(marks.has('f', 'skipTaskbar')).toBe(true);
+
+        stack.stripUp();
+        expect(marks.has('f', 'skipTaskbar')).toBe(false);
+    });
+
+    it('captures a user move as the new resting rect when the row is left', () => {
+        const { stack } = makeStack({ animationDurationMs: 0 });
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        f.win.setFrameGeometry({ x: 500, y: 200, width: 400, height: 300 }); // the user moved it
+
+        stack.stripDown();
+        stack.stripUp();
+
+        expect(f.frame()).toEqual({ x: 500, y: 200, width: 400, height: 300 });
+    });
+
+    it('does not move a floating window while its row stays active', () => {
+        const { stack } = makeStack();
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+
+        stack.render();
+        stack.shiftViewportRight();
+
+        expect(f.setFrameGeometry).not.toHaveBeenCalled();
+    });
+
+    it('keeps a row holding only a floating window', () => {
+        const { stack, created } = makeStack({ animationDurationMs: 0 });
+        created[0].isEmpty.mockReturnValue(false); // row 0 has a tile, so leaving it won't prune it
+        stack.stripDown();
+        stack.addFloating(floatingWin('f').win);
+
+        stack.stripUp();
+        stack.stripDown();
+
+        expect(created).toHaveLength(2); // row 1 was not pruned and re-created
+        expect(stack.stripIndexOf('f')).toBe(1);
+    });
+
+    it('prunes the row once its last floating window is removed and it is inactive', () => {
+        const { stack, created } = makeStack({ animationDurationMs: 0 });
+        created[0].isEmpty.mockReturnValue(false); // row 0 has a tile, so leaving it won't prune it
+        stack.stripDown();
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        stack.stripUp();
+
+        stack.removeWindow(f.win);
+        stack.stripDown();
+
+        expect(created).toHaveLength(3); // row 1 was pruned, then created again
+    });
+
+    it('pages to the row of an activated floating window', () => {
+        const { stack } = makeStack({ animationDurationMs: 0 });
+        stack.stripDown();
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        stack.stripUp();
+
+        stack.activateWindow(f.win);
+
+        expect(stack.activeIndex()).toBe(1);
+        expect(f.frame().y).toBe(100);
+    });
+
+    it('moves the active floating window to the row above and follows it without moving it', () => {
+        const { stack, workspaceAdapter, created } = makeStack({ animationDurationMs: 0 });
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        workspaceAdapter.active = f.win;
+        f.setFrameGeometry.mockClear();
+
+        stack.moveWindowToStripAbove();
+
+        expect(stack.activeIndex()).toBe(-1);
+        expect(stack.stripIndexOf('f')).toBe(-1);
+        expect(f.setFrameGeometry).not.toHaveBeenCalled();
+        expect(created[0].detachFocusedTile).not.toHaveBeenCalled();
+    });
+
+    it('moves the active floating window with the column shortcut too', () => {
+        const { stack, workspaceAdapter, created } = makeStack({ animationDurationMs: 0 });
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+        workspaceAdapter.active = f.win;
+
+        stack.moveColumnToStripBelow();
+
+        expect(stack.stripIndexOf('f')).toBe(1);
+        expect(created[0].detachFocusedColumn).not.toHaveBeenCalled();
+    });
+
+    it('refocuses the row when the active floating window closes', () => {
+        const { stack, created } = makeStack();
+        const f = floatingWin('f');
+        stack.addFloating(f.win);
+
+        stack.removeWindow(f.win, true);
+
+        expect(created[0].activateFocused).toHaveBeenCalled();
+        expect(stack.stripIndexOf('f')).toBeNull();
     });
 });
